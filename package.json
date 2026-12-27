@@ -1,0 +1,7 @@
+{
+  "name": "dub-night-live-editor",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node server.js", "test": "node --test", "build": "node desktop/build.mjs", "release": "node desktop/build.mjs --zip" }
+}

@@ -1,0 +1,174 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as core from '../public/core.js';
+
+const line = (id, s, e, character = 'a', text = id) => ({ id, start_ms: s, end_ms: e, character, text, draft: false });
+const project = (lines = []) => ({
+  id: 'p', title: 'T', durationMs: 10000, ageRating: 'all', tags: ['anime'],
+  characters: [{ id: 'a', name: '甲', color: '#ffd76a' }, { id: 'b', name: '乙', color: '#ff4fa3' }], lines,
+});
+
+test('時間格式來回一致', () => {
+  for (const ms of [0, 5, 999, 61001, 209999]) assert.equal(core.parseTime(core.fmt(ms)), ms);
+  assert.equal(core.parseTime('62.5'), 62500);
+  assert.equal(core.parseTime('abc'), null);
+});
+
+test('整組平移撞到頭尾時保持間距', () => {
+  const p = project([line('x', 500, 1000), line('y', 2000, 3000)]);
+  assert.equal(core.shiftLines(p, ['x', 'y'], -900), -500);
+  assert.deepEqual(p.lines.map((l) => l.start_ms), [0, 1500]);
+  assert.equal(core.shiftLines(p, ['x', 'y'], 99999), 7500);
+});
+
+test('合唱複製：帶特效與翻譯，不重複建立', () => {
+  const p = project([{ ...line('x', 0, 1000), fx: [core.newFx('echo')] }]);
+  p.translations = { en: { x: { text: 'hi', src: 'x' } } };
+  const made = core.copyToCharacters(p, ['x'], ['a', 'b']);
+  assert.equal(made.length, 1);
+  const copy = p.lines.find((l) => l.id === made[0]);
+  assert.equal(copy.character, 'b');
+  assert.deepEqual(copy.fx, p.lines[0].fx);
+  assert.notEqual(copy.fx, p.lines[0].fx);
+  assert.equal(p.translations.en[made[0]].text, 'hi');
+  assert.equal(core.copyToCharacters(p, ['x'], ['a', 'b']).length, 0);
+});
+
+test('縱向複製：連按往下延伸，跳過已有的角色，到底繞回最上面', () => {
+  const p = project([line('x', 0, 1000, 'b', '合唱'), line('old', 20, 1010, 'c', '合唱')]);
+  p.characters.push({ id: 'c', name: '丙', color: '#35e0ff' }, { id: 'd', name: '丁', color: '#b98cff' });
+  const who = (r) => p.lines.filter((l) => r.ids.includes(l.id)).map((l) => l.character).sort().join('');
+  let r = core.copyDown(p, ['x']);
+  assert.deepEqual([who(r), r.made.length], ['bcd', 1]);
+  r = core.copyDown(p, r.ids);
+  assert.deepEqual([who(r), r.made.length], ['abcd', 1]);
+  assert.equal(core.copyDown(p, r.ids).made.length, 0);
+  assert.equal(p.lines.length, 4);
+});
+
+test('縱向複製：一次選好幾句時，每句各自往下', () => {
+  const p = project([line('x', 0, 1000), line('y', 2000, 3000)]);
+  assert.equal(core.copyDown(p, ['x', 'y']).made.length, 2);
+  assert.deepEqual(p.lines.filter((l) => l.character === 'b').map((l) => l.text), ['x', 'y']);
+});
+
+test('上下換角色：整組一起動，超出邊界時整組不動', () => {
+  const p = project([line('x', 0, 1000), line('y', 0, 1000, 'b')]);
+  p.characters.push({ id: 'c', name: '丙', color: '#35e0ff' });
+  const at = () => p.lines.map((l) => l.character).join('');
+  assert.equal(core.moveLanes(p, ['x', 'y'], -1), false);
+  assert.equal(at(), 'ab');
+  assert.equal(core.moveLanes(p, ['x', 'y'], 1), true);
+  assert.equal(at(), 'bc');
+  assert.equal(core.moveLanes(p, ['x', 'y'], 1), false);
+  assert.equal(core.moveLanes(p, [], 1), false);
+  assert.equal(at(), 'bc');
+});
+
+test('切開再合併會回到原本的範圍', () => {
+  const p = project([line('x', 0, 1000, 'a', '一二三四')]);
+  assert.equal(core.splitLine(p, 'x', 50), null);
+  const right = core.splitLine(p, 'x', 500);
+  assert.deepEqual(p.lines.map((l) => l.text), ['一二', '三四']);
+  assert.deepEqual(core.mergeLines(p, ['x', right]), ['x']);
+  assert.deepEqual([p.lines.length, p.lines[0].start_ms, p.lines[0].end_ms], [1, 0, 1000]);
+});
+
+test('合唱合併：每個角色各合成一句，落單的不變', () => {
+  const p = project([line('a1', 0, 1000, 'a', '來'), line('a2', 1000, 2000, 'a', '玩'), line('b1', 5, 1005, 'b', '來'), line('b2', 1005, 2005, 'b', '玩'), line('c1', 0, 900, 'c', '啊')]);
+  p.characters.push({ id: 'c', name: '丙', color: '#35e0ff' });
+  assert.deepEqual(core.mergeLines(p, ['a1', 'a2', 'b1', 'b2', 'c1']), ['a1', 'b1', 'c1']);
+  assert.deepEqual(p.lines.map((l) => [l.id, l.text, l.end_ms]), [['a1', '來 玩', 2000], ['b1', '來 玩', 2005], ['c1', '啊', 900]]);
+  assert.equal(core.mergeLines(p, ['a1', 'b1']), null);
+});
+
+test('合併時譯文一起接，沒翻完的不會被當成翻好', () => {
+  const p = project([line('x', 0, 1000, 'a', '來'), line('y', 1000, 2000, 'a', '玩')]);
+  p.translations = { en: { x: { text: 'come', src: '來' }, y: { text: 'play', src: '玩' } }, ja: { x: { text: 'おいで', src: '來' } } };
+  core.mergeLines(p, ['x', 'y']);
+  assert.deepEqual(p.translations.en, { x: { text: 'come play', src: '來 玩' } });
+  assert.notEqual(p.translations.ja.x.src, p.lines[0].text);
+});
+
+test('合併後太長就不動', () => {
+  const p = project([line('x', 0, 1000, 'a', '字'.repeat(200)), line('y', 1000, 2000, 'a', '字'.repeat(200))]);
+  assert.equal(core.mergeLines(p, ['x', 'y']), 'long');
+  assert.equal(p.lines.length, 2);
+});
+
+test('SRT 匯出再匯入，角色與時間不變', () => {
+  const p = project([line('x', 1234, 2345, 'b', '你好'), line('y', 3000, 4000, 'a', '註：這句有冒號')]);
+  const back = core.parseSrt(core.toSrt(p), p.characters);
+  assert.deepEqual(back, [
+    { start_ms: 1234, end_ms: 2345, character: 'b', text: '你好' },
+    { start_ms: 3000, end_ms: 4000, character: 'a', text: '註：這句有冒號' },
+  ]);
+});
+
+test('字幕轉台詞：略過聲音標記，不超出影片也不互相重疊', () => {
+  const p = project();
+  const made = core.linesFromCues(p, [
+    { start_ms: 50, end_ms: 1000, text: 'A' }, { start_ms: 1040, end_ms: 2000, text: 'B' },
+    { start_ms: 3000, end_ms: 4000, text: '(SINGING)' }, { start_ms: 9000, end_ms: 9950, text: 'C' },
+  ], 'a');
+  assert.deepEqual(made.map((l) => l.text), ['A', 'B', 'C']);
+  assert.equal(made[0].start_ms, 0);
+  assert.ok(made[0].end_ms <= made[1].start_ms);
+  assert.equal(made[2].end_ms, 10000);
+  assert.deepEqual(core.structureErrors({ ...p, lines: made }), []);
+});
+
+test('結構檢查擋下壞資料', () => {
+  assert.deepEqual(core.structureErrors(project([line('x', 0, 100)])), []);
+  assert.equal(core.structureErrors(project([line('x', 100, 100)])).length, 1);
+  assert.equal(core.structureErrors(project([line('x', 0, 100, 'nobody')])).length, 1);
+  assert.equal(core.structureErrors(project([line('x', 0, 100), line('x', 0, 100)])).length, 1);
+  assert.ok(core.structureErrors(null).length);
+});
+
+test('內容檢查抓出同角色重疊，不同角色不算', () => {
+  const has = (p) => core.check(p).some((c) => c.text.includes('重疊'));
+  assert.equal(has(project([line('x', 0, 1000), line('y', 500, 1500)])), true);
+  assert.equal(has(project([line('x', 0, 1000), line('y', 500, 1500, 'b')])), false);
+});
+
+const song = () => {
+  const p = project([line('a1', 0, 1000, 'a', '來, "玩"'), line('b1', 10, 1010, 'b', '來, "玩"'), line('a2', 2000, 3000, 'a', '再見')]);
+  p.language = 'ja'; p.subtitles = [{ start_ms: 0, end_ms: 1500, text: 'cue' }];
+  core.textToTranslation(p, 'zh-TW');
+  return p;
+};
+
+test('CSV：占位的原文留空，合唱一列，欄名和遊戲相同', () => {
+  const rows = core.parseCsv(core.toCsv(song(), { grouped: true }));
+  assert.deepEqual(rows, [
+    ['id', 'no', 'start', 'end', 'character', 'emotion', 'ja', 'zh-tw', '影片辨識參考'],
+    ['a1', '1', '0:00.0', '0:01.0', '甲、乙', '', '', '來, "玩"', 'cue'],
+    ['a2', '3', '0:02.0', '0:03.0', '甲', '', '', '再見', ''],
+  ]);
+  assert.equal(core.parseCsv(core.toCsv(song())).length, 4);
+});
+
+test('CSV：填一列套用整組，沒填的不動，譯文對應到新的原文', () => {
+  const p = song();
+  const csv = core.toCsv(p, { grouped: true }).replace('甲、乙,,,', '甲、乙,,あそぼう,');
+  assert.deepEqual(core.applyCsv(p, csv), { original: 2, translated: { 'zh-TW': 3 }, unknown: 0 });
+  assert.deepEqual(p.lines.map((l) => l.text), ['あそぼう', 'あそぼう', '再見']);
+  assert.deepEqual(p.translations['zh-TW'].b1, { text: '來, "玩"', src: 'あそぼう' });
+  assert.equal(core.applyCsv(p, core.toCsv(p)).original, 0);
+});
+
+test('CSV：合唱裡各自填不同內容時不互相覆蓋', () => {
+  const p = song();
+  core.applyCsv(p, 'id,ja\na1,ひとつ\nb1,ふたつ\nzzz,x');
+  assert.deepEqual(p.lines.map((l) => l.text), ['ひとつ', 'ふたつ', '再見']);
+  assert.ok(core.applyCsv(p, 'foo,bar\n1,2').error);
+  assert.ok(core.applyCsv(p, 'id,備註\na1,2').error);
+});
+
+test('自訂標籤', () => {
+  assert.equal(core.cleanTag('#雲原神'), '雲原神');
+  assert.equal(core.cleanTag('  Genshin Impact '), 'genshin-impact');
+  assert.equal(core.cleanTag('a'), null);
+  assert.equal(core.cleanTag('a!b'), null);
+});

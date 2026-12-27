@@ -1,0 +1,12 @@
+Dub Night Live 編輯器
+
+雙擊「Dub Night Live 編輯器.exe」開啟，關掉視窗就結束。不需要安裝。
+
+- 整個資料夾要放在一起，exe 不能單獨拿出來用。
+- 需要 Windows 10 或 11，視窗使用系統內建的 Edge（沒有的話用 Chrome）。
+- 每次存檔前，舊版本會先備份到這個資料夾裡的 backups。
+- 編輯的是遊戲的專案：%APPDATA%\dub-night-live\editor-projects
+- 存檔前請先關閉遊戲。
+
+這是玩家自製工具，和遊戲官方無關。
+內附 Node.js（MIT 授權），授權條款在 app\node-LICENSE.txt
