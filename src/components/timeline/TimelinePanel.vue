@@ -1,0 +1,78 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';
+import { useTimelinePointer } from '../../composables/useTimelinePointer';
+import { sortLines } from '../../core/core.js';
+import { project } from '../../state/editor';
+import { addLine, split } from '../../state/lines';
+import { playing, positionMs } from '../../state/playback';
+import { ROW, box, fit, headWidth, innerWidth, measure, placeOf, scale, scrollLeft, snap, viewWidth, xOf, zoom, zoomTo, zoomToSlider } from '../../state/timeline';
+import TimelineLane from './TimelineLane.vue';
+import WaveformCanvas from './WaveformCanvas.vue';
+
+const el = useTemplateRef('el');
+const resize = new ResizeObserver(measure);
+onMounted(() => { box.value = el.value; resize.observe(el.value!); });
+onBeforeUnmount(() => { resize.disconnect(); box.value = null; });
+
+const { onPointerDown, dragging, snapAt } = useTimelinePointer();
+
+// 同一個角色重疊的台詞往下排
+const lanes = computed(() => {
+  const byCharacter = Map.groupBy(project.value.lines, (l) => placeOf(l).character);
+  return project.value.characters.map((character) => {
+    const ends: number[] = [];
+    const items = sortLines((byCharacter.get(character.id) ?? []).map((line) => { const { start_ms, end_ms } = placeOf(line); return { line, start_ms, end_ms }; }));
+    const blocks = items.map(({ line, start_ms, end_ms }) => {
+      let row = ends.findIndex((end) => end <= start_ms);
+      if (row < 0) row = ends.length;
+      ends[row] = end_ms;
+      return { line, start_ms, end_ms, top: 2 + row * ROW };
+    });
+    return { character, blocks, height: Math.max(1, ends.length) * ROW + 1 };
+  });
+});
+const cues = computed(() => (project.value.subtitles ?? []).map((c) => ({
+  text: c.text, style: { left: `${xOf(c.start_ms)}px`, width: `${(c.end_ms - c.start_ms) / 1000 * scale.value}px` },
+})));
+
+/* ---------- 播放點 ---------- */
+const headX = computed(() => xOf(positionMs.value));
+// 播放點捲到角色名稱底下時不要蓋在上面
+const headHidden = computed(() => headX.value - scrollLeft.value < headWidth.value - 1);
+watch(positionMs, () => {
+  if (!playing.value || dragging.value || !el.value) return;
+  const at = headX.value - el.value.scrollLeft;
+  if (at > el.value.clientWidth - 30 || at < headWidth.value) el.value.scrollLeft = headX.value - headWidth.value - viewWidth.value * 0.1;
+});
+
+function onWheel(e: WheelEvent) {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  void zoomTo(scale.value * Math.exp(-e.deltaY / 400), e.clientX);
+}
+</script>
+
+<template>
+  <section class="timeline">
+    <div class="tl-bar">
+      <button id="add" @click="addLine()">新增台詞</button>
+      <button id="split" @click="split">在播放點切開</button>
+      <span class="grow" />
+      <label class="check"><input id="snap" v-model="snap" type="checkbox"> 吸附</label>
+      <label>縮放 <input id="zoom" type="range" min="0" max="100" :value="zoom" @input="zoomToSlider(Number(($event.target as HTMLInputElement).value))"></label>
+      <button id="fit" class="quiet" @click="fit">顯示全長</button>
+    </div>
+    <div id="tl" ref="el" tabindex="-1" @scroll="scrollLeft = el!.scrollLeft" @pointerdown="onPointerDown" @wheel="onWheel">
+      <div id="tl-in" :style="{ width: `${innerWidth}px` }">
+        <WaveformCanvas />
+        <div v-if="cues.length" class="lane" style="height: 25px">
+          <div class="hd dim">影片字幕</div>
+          <div v-for="(c, i) in cues" :key="i" class="cue" :title="c.text" :style="c.style">{{ c.text }}</div>
+        </div>
+        <TimelineLane v-for="lane in lanes" :key="lane.character.id" v-bind="lane" />
+        <div v-show="snapAt !== null" id="snapline" :style="{ left: `${xOf(snapAt ?? 0)}px` }" />
+        <div id="head" :style="{ left: `${headX}px`, visibility: headHidden ? 'hidden' : 'visible' }" />
+      </div>
+    </div>
+  </section>
+</template>

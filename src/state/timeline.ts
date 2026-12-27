@@ -1,0 +1,58 @@
+import { computed, nextTick, ref, shallowRef } from 'vue';
+import * as core from '../core/core.js';
+import type { Line } from '../core/core.js';
+import { project } from './editor';
+import { nowMs } from './playback';
+
+export const WAVE_HEIGHT = 62, ROW = 30, MAX_SCALE = 400;
+
+// 時間軸的座標換算、縮放與捲動。box 是可捲動的外框，由 TimelinePanel 掛上。
+export const box = shallowRef<HTMLElement | null>(null);
+export const scale = ref(20); // 每秒幾個像素
+export const zoom = ref(0); // 縮放滑桿 0–100
+export const snap = ref(true);
+export const headWidth = ref(132); // 左側角色名稱欄
+export const viewWidth = ref(0); // 扣掉名稱欄後看得到的寬度
+export const scrollLeft = ref(0);
+
+export interface Place { start_ms: number; end_ms: number; character: string }
+// 拖曳中的位置只放在這裡，放開才寫進專案，所以拖曳時清單和檢視欄完全不用更新
+export const preview = shallowRef<ReadonlyMap<string, Place> | null>(null);
+export const placeOf = (l: Line): Place => preview.value?.get(l.id) ?? l;
+
+export const xOf = (ms: number) => headWidth.value + ms / 1000 * scale.value;
+export const innerWidth = computed(() => xOf(project.value.durationMs) + 16);
+export function msAt(clientX: number) {
+  const el = box.value!;
+  return core.clamp((clientX - el.getBoundingClientRect().left + el.scrollLeft - headWidth.value) / scale.value * 1000, 0, project.value.durationMs);
+}
+const fitScale = () => Math.max(2, (viewWidth.value - 16) / (project.value.durationMs / 1000));
+
+export function measure() {
+  headWidth.value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--head'));
+  viewWidth.value = (box.value?.clientWidth ?? 0) - headWidth.value;
+}
+
+export function fit() { measure(); scale.value = fitScale(); zoom.value = 0; }
+
+// 以滑鼠位置（沒有就用播放點）為中心縮放
+export async function zoomTo(next: number, clientX?: number) {
+  const el = box.value!, min = fitScale();
+  const t = clientX === undefined ? nowMs() : msAt(clientX);
+  const headX = xOf(t) - headWidth.value - el.scrollLeft;
+  const at = clientX !== undefined ? clientX - el.getBoundingClientRect().left - headWidth.value
+    : headX >= 0 && headX <= viewWidth.value ? headX : viewWidth.value / 2;
+  scale.value = core.clamp(next, min, MAX_SCALE);
+  zoom.value = Math.log(scale.value / min) / Math.log(MAX_SCALE / min) * 100;
+  await nextTick(); // 內容先變寬，才捲得過去
+  el.scrollLeft = t / 1000 * scale.value - at;
+  scrollLeft.value = el.scrollLeft;
+}
+export const zoomToSlider = (value: number) => { const min = fitScale(); return zoomTo(min * (MAX_SCALE / min) ** (value / 100)); };
+
+// 把台詞捲進看得到的範圍
+export async function reveal(id: string | undefined) {
+  if (!id) return;
+  await nextTick();
+  box.value?.querySelector(`.blk[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}

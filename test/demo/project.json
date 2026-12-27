@@ -1,0 +1,136 @@
+{
+  "id": "demo0001-0000-4000-8000-000000000001",
+  "title": "測試專案",
+  "language": "zh-TW",
+  "ageRating": "all",
+  "description": "假資料，可以隨便改",
+  "credits": "",
+  "durationMs": 40000,
+  "video": "video.webm",
+  "backingMode": "separated",
+  "thumbnailMs": 2000,
+  "characters": [
+    {
+      "id": "c1",
+      "name": "小桃",
+      "color": "#ff59d3"
+    },
+    {
+      "id": "c2",
+      "name": "阿藍",
+      "color": "#3ea6f0"
+    },
+    {
+      "id": "c3",
+      "name": "檸檬",
+      "color": "#ffc21a"
+    }
+  ],
+  "lines": [
+    {
+      "id": "l1",
+      "start_ms": 1200,
+      "end_ms": 3000,
+      "character": "c1",
+      "text": "等等我們！",
+      "draft": false
+    },
+    {
+      "id": "l2",
+      "start_ms": 5200,
+      "end_ms": 7000,
+      "character": "c2",
+      "text": "還有三分鐘",
+      "draft": false
+    },
+    {
+      "id": "l3",
+      "start_ms": 9200,
+      "end_ms": 11000,
+      "character": "c3",
+      "text": "慢慢來",
+      "draft": false
+    },
+    {
+      "id": "l4",
+      "start_ms": 13200,
+      "end_ms": 15000,
+      "character": "c1",
+      "text": "一起回家吧",
+      "draft": false
+    },
+    {
+      "id": "l5",
+      "start_ms": 17200,
+      "end_ms": 19000,
+      "character": "c2",
+      "text": "走吧",
+      "draft": false
+    },
+    {
+      "id": "l6",
+      "start_ms": 21200,
+      "end_ms": 23000,
+      "character": "c3",
+      "text": "今天吃什麼",
+      "draft": false
+    },
+    {
+      "id": "l7",
+      "start_ms": 25200,
+      "end_ms": 27000,
+      "character": "c1",
+      "text": "都可以",
+      "draft": false
+    },
+    {
+      "id": "l8",
+      "start_ms": 29200,
+      "end_ms": 31000,
+      "character": "c2",
+      "text": "那就拉麵",
+      "draft": false
+    },
+    {
+      "id": "l9",
+      "start_ms": 34000,
+      "end_ms": 36500,
+      "character": "c1",
+      "text": "一起唱！",
+      "draft": false
+    },
+    {
+      "id": "l10",
+      "start_ms": 34000,
+      "end_ms": 36500,
+      "character": "c2",
+      "text": "一起唱！",
+      "draft": false
+    },
+    {
+      "id": "l11",
+      "start_ms": 34000,
+      "end_ms": 36500,
+      "character": "c3",
+      "text": "一起唱！",
+      "draft": false
+    }
+  ],
+  "editedAt": 1798000000000,
+  "trimStartMs": 0,
+  "trimEndMs": 40000,
+  "backing": "backing.ogg",
+  "vocals": "vocals.ogg",
+  "subtitles": [
+    {
+      "start_ms": 1200,
+      "end_ms": 3000,
+      "text": "等等我們！"
+    }
+  ],
+  "tags": [],
+  "customTags": [],
+  "futureField": {
+    "keep": true
+  }
+}

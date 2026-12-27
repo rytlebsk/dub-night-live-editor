@@ -10,11 +10,13 @@
 
 ## 下載
 
-1. 到 [Releases](../../releases/latest) 下載 `dub-night-live-editor-1.0.0-win-x64.zip`。
+1. 到 [Releases](../../releases/latest) 下載最新的 `dub-night-live-editor-…-win-x64.zip`。
 2. 解壓縮整個資料夾。
 3. 雙擊 `Dub Night Live 編輯器.exe`。
 
-需要 Windows 10 或 11（64 位元）。不用安裝其他東西，視窗使用系統內建的 Edge，沒有的話用 Chrome。
+需要 Windows 10 或 11（64 位元）。不用安裝其他東西，視窗使用系統的 WebView2，Windows 11 內建，Windows 10 通常也有。
+
+從舊版更新時，把新的 exe 放進原本的資料夾，之前的備份就會繼續沿用。
 
 程式沒有數位簽章，第一次開啟時 Windows 可能會跳出安全警告。不放心的話，可以照下面的方式自己從原始碼執行。
 
@@ -53,7 +55,7 @@
 
 ## 你的專案安全嗎
 
-- 每次存檔前，舊版本會先備份到程式資料夾裡的 `backups`，每個專案最多留 100 份，可以在編輯器裡還原。
+- 每次存檔前，舊版本會先備份到 exe 旁邊的 `backups`，每個專案最多留 100 份，可以在編輯器裡還原。
 - 遊戲開著時，存檔會先警告，避免兩邊互相覆蓋。
 - 只在自己的電腦上執行，不會上傳任何資料。
 
@@ -69,15 +71,29 @@
 
 ## 從原始碼執行
 
-需要 [Node.js](https://nodejs.org/) 24。沒有任何套件相依。
+單一應用，外殼是 [Tauri](https://tauri.app/)（Rust），畫面是 Vue 3。畫面和程式內部直接溝通，不開任何連接埠。
+
+需要 [Node.js](https://nodejs.org/) 24 和 [Rust](https://rustup.rs/)（MSVC）。
 
 ```
-node server.js        # 用瀏覽器開啟
-node --test           # 測試
-npm run build         # 產生 dist 裡的獨立應用（只支援 Windows）
-npm run release       # 再壓成 zip
+npm install
+npm run build         # 產生 src-tauri/target/release 裡的 exe（只支援 Windows）
+npm run release       # 再壓成 dist 裡的 zip
+npm test              # 規則和後端的測試
+npm run test:ui       # 用 headless Edge 操作畫面
+npm run test:app      # 實際操作 exe，需要 Python 的 websockets、psutil，以及 ffmpeg
 ```
+
+只改畫面時，先執行 `npm run backend`，再執行 `npm run dev`，用瀏覽器開 <http://127.0.0.1:5321>。這裡用的是假專案，不會動到真的。
+
+| 位置 | 內容 |
+|---|---|
+| `src/` | 畫面。`src/core/core.js` 是台詞和專案的規則 |
+| `src-tauri/src/` | 外殼和讀寫專案的後端 |
+| `dev/server.js` | 只給開發和測試用的後端，行為和 Rust 版相同 |
+
+`src-tauri/src/rules.rs` 和 `core.js` 的 `overlay`、`structureErrors` 是同一套規則，要一起改。
 
 ## 授權
 
-[MIT](LICENSE)。下載檔內附 Node.js，它的授權條款在 `app/node-LICENSE.txt`。
+[MIT](LICENSE)

@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { createServer } from '../server.js';
+import { createServer } from '../dev/server.js';
 
 const ID = '11111111-2222-3333-4444-555555555555';
 const original = {

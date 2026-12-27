@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as core from '../public/core.js';
+import * as core from '../src/core/core.js';
 
 const line = (id, s, e, character = 'a', text = id) => ({ id, start_ms: s, end_ms: e, character, text, draft: false });
 const project = (lines = []) => ({

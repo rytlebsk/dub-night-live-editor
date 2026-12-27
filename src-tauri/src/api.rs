@@ -1,0 +1,409 @@
+//! 原版 server.js 的所有 route。輸入一個請求、回傳一個回應，由外殼的自訂協定呼叫。
+use crate::json;
+use crate::rules::{is_id, is_word, overlay, structure_errors};
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+use std::collections::HashMap;
+use std::fs;
+use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const KEEP_BACKUPS: usize = 100;
+/// 影片會要「從這裡到結尾」。回應得整份放進記憶體，所以一次只給這麼多，播放器會自己接著要。
+const OPEN_RANGE_MAX: i64 = 8 << 20;
+const JSON_TYPE: &str = "application/json; charset=utf-8";
+
+pub struct Request {
+    pub method: String,
+    pub host: String,
+    /// 路徑，可以帶查詢字串，還沒解碼
+    pub path: String,
+    pub headers: HashMap<String, String>, // 名稱一律小寫
+    pub body: Vec<u8>,
+}
+
+#[derive(Debug, Default)]
+pub struct Response {
+    pub status: u16,
+    pub headers: Vec<(&'static str, String)>,
+    pub body: Vec<u8>,
+}
+
+#[derive(Debug)]
+struct Fail { status: u16, code: String, message: String }
+type Result<T> = std::result::Result<T, Fail>;
+
+fn fail<T>(status: u16, code: &str, message: impl Into<String>) -> Result<T> {
+    Err(Fail { status, code: code.into(), message: message.into() })
+}
+
+impl From<std::io::Error> for Fail {
+    fn from(e: std::io::Error) -> Self {
+        let code = match e.kind() {
+            ErrorKind::NotFound => "ENOENT",
+            ErrorKind::PermissionDenied => "EPERM",
+            ErrorKind::AlreadyExists => "EEXIST",
+            ErrorKind::StorageFull => "ENOSPC",
+            _ => "server",
+        };
+        Fail { status: 500, code: code.into(), message: e.to_string() }
+    }
+}
+
+struct Project { text: String, data: Value, hash: String }
+
+pub struct Api {
+    pub projects: PathBuf,
+    pub backups: PathBuf,
+    /// 畫面的靜態檔：給 `index.html` 這樣的相對路徑，沒有就回傳 None
+    pub ui: Box<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>,
+    pub game_running: Box<dyn Fn() -> bool + Send + Sync>,
+    queues: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    writing: AtomicUsize,
+}
+
+impl Api {
+    pub fn new(
+        projects: PathBuf,
+        backups: PathBuf,
+        ui: impl Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'static,
+        game_running: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> Self {
+        Self { projects, backups, ui: Box::new(ui), game_running: Box::new(game_running), queues: Default::default(), writing: Default::default() }
+    }
+
+    /// 關閉前等手上的寫入做完，最多等 limit。
+    pub fn finish_writes(&self, limit: Duration) {
+        let until = Instant::now() + limit;
+        while self.writing.load(Ordering::SeqCst) > 0 && Instant::now() < until { std::thread::sleep(Duration::from_millis(20)); }
+    }
+
+    pub fn handle(&self, req: &Request) -> Response {
+        let writes = !matches!(req.method.as_str(), "GET" | "HEAD");
+        if writes { self.writing.fetch_add(1, Ordering::SeqCst); }
+        let result = catch_unwind(AssertUnwindSafe(|| self.guard(req, writes)));
+        if writes { self.writing.fetch_sub(1, Ordering::SeqCst); }
+        let mut res = result.unwrap_or_else(|_| fail(500, "server", "編輯器內部錯誤")).unwrap_or_else(|e| Response {
+            status: e.status,
+            headers: vec![("Content-Type", JSON_TYPE.into())],
+            body: json::compact(&json!({ "error": e.code, "message": e.message })).into_bytes(),
+        });
+        if req.method == "HEAD" { res.body.clear(); }
+        res
+    }
+
+    fn guard(&self, req: &Request, writes: bool) -> Result<Response> {
+        if !matches!(req.host.as_str(), "localhost" | "dnl.localhost") { return fail(403, "host", "不接受這個主機名稱"); }
+        if writes && req.headers.get("x-dnl-editor").map(String::as_str) != Some("1") { return fail(403, "origin", "不接受這個請求"); }
+        self.route(req)
+    }
+
+    fn route(&self, req: &Request) -> Result<Response> {
+        let Ok(url) = url::Url::parse(&format!("http://localhost{}", req.path)) else { return fail(400, "server", "網址不正確") };
+        let parts = url.path().split('/').filter(|s| !s.is_empty()).map(decode).collect::<Result<Vec<_>>>()?;
+        let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+        let method = if req.method == "HEAD" { "GET" } else { req.method.as_str() };
+
+        match (method, parts.as_slice()) {
+            ("GET", ["api", "status"]) => ok(json!({
+                "projectsDir": self.projects.to_string_lossy(), "found": self.projects.exists(), "gameRunning": (self.game_running)(),
+            })),
+            ("GET", ["api", "projects"]) => ok(self.list()),
+            ("GET", ["api", "projects", id]) => { let p = self.load(id)?; ok(json!({ "project": p.data, "hash": p.hash })) }
+            ("PUT", ["api", "projects", id]) => {
+                let b = body(req, 5_000_000)?;
+                self.store(id, b.get("project").unwrap_or(&Value::Null), &b)
+            }
+            ("GET", ["api", "projects", id, "thumb"]) => send_file(req, &self.thumb(id)?),
+            ("POST", ["api", "projects", id, "portrait"]) => {
+                self.load(id)?;
+                let png = raw_body(req, 8_000_000)?;
+                if !png.starts_with(b"\x89PNG\r\n\x1a\n") { return fail(400, "not-png", "頭像必須是 PNG"); }
+                let dir = self.dir_of(id)?.join("portraits");
+                fs::create_dir_all(&dir)?;
+                let name = format!("p-{}.png", now_ms());
+                fs::File::create_new(dir.join(&name))?.write_all(png)?;
+                ok(json!({ "file": format!("portraits/{name}") }))
+            }
+            ("GET", ["api", "projects", id, "backups"]) => { self.dir_of(id)?; ok(self.list_backups(id)) }
+            ("POST", ["api", "projects", id, "backups", name, "restore"]) => {
+                self.dir_of(id)?;
+                if !name.strip_suffix(".json").is_some_and(|n| is_id(n, usize::MAX)) { return fail(400, "bad-name", "備份名稱不正確"); }
+                let Ok(bytes) = fs::read(self.backups.join(id).join(name)) else { return fail(404, "not-found", "找不到備份") };
+                let b = body(req, 5_000_000)?;
+                match json::parse(&String::from_utf8_lossy(&bytes)) {
+                    Ok(project) => self.store(id, &project, &b),
+                    Err(_) => fail(500, "server", "這份備份不是有效的 JSON"),
+                }
+            }
+            _ if req.method != "GET" && !(req.method == "HEAD" && parts.is_empty()) => fail(404, "not-found", "沒有這個位址"),
+            (_, ["media", id, rest @ ..]) if rest.len() == 1 || (rest.len() == 2 && rest[0] == "portraits") => {
+                if !is_media_name(rest[rest.len() - 1]) { return fail(404, "not-found", "找不到檔案"); }
+                let mut file = self.dir_of(id)?;
+                file.extend(rest);
+                send_file(req, &file)
+            }
+            (_, rest) => {
+                let name = if rest.is_empty() { "index.html".into() } else { rest.join("/") };
+                let Some(bytes) = (self.ui)(&name) else {
+                    let is_asset = name.rsplit_once('.').is_some_and(|(n, ext)| is_id(n, usize::MAX) && matches!(ext, "js" | "css" | "png"));
+                    return fail(404, "not-found", if is_asset { "找不到檔案" } else { "沒有這個位址" });
+                };
+                let len = bytes.len();
+                Ok(Response { status: 200, headers: file_headers(&name, len), body: bytes })
+            }
+        }
+    }
+
+    fn dir_of(&self, id: &str) -> Result<PathBuf> {
+        if is_id(id, 64) { Ok(self.projects.join(id)) } else { fail(400, "bad-id", "專案編號不正確") }
+    }
+
+    fn load(&self, id: &str) -> Result<Project> {
+        let bytes = match fs::read(self.dir_of(id)?.join("project.json")) {
+            Err(e) if e.kind() == ErrorKind::NotFound => return fail(404, "not-found", "找不到這個專案"),
+            other => other?,
+        };
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        match json::parse(&text) {
+            Ok(data) => Ok(Project { hash: hash_of(&text), text, data }),
+            Err(_) => fail(422, "broken", "project.json 不是有效的 JSON"),
+        }
+    }
+
+    fn backup(&self, id: &str, text: &str) -> Result<()> {
+        let dir = self.backups.join(id);
+        fs::create_dir_all(&dir)?;
+        fs::write(dir.join(format!("{}.json", stamp(now_ms()))), text)?;
+        let all = json_names(&dir);
+        for old in &all[..all.len().saturating_sub(KEEP_BACKUPS)] { fs::remove_file(dir.join(old))?; }
+        Ok(())
+    }
+
+    // 先備份再寫暫存檔、最後改名，寫到一半斷電也不會留下半個 project.json。
+    // 同一個專案的寫入排隊進行，後到的會看到版本已變。
+    fn store(&self, id: &str, edited: &Value, options: &Value) -> Result<Response> {
+        let queue = self.queues.lock().unwrap_or_else(PoisonError::into_inner).entry(id.into()).or_default().clone();
+        let _turn = queue.lock().unwrap_or_else(PoisonError::into_inner);
+        let errors = structure_errors(edited);
+        if !errors.is_empty() { return fail(400, "invalid", errors[..errors.len().min(3)].join("；")); }
+        let disk = self.load(id)?;
+        if options.get("base").and_then(Value::as_str) != Some(&disk.hash) { return fail(409, "changed", "這個專案在別的地方被改過了"); }
+        if options.get("force") != Some(&Value::Bool(true)) && (self.game_running)() { return fail(423, "game-running", "遊戲正在執行"); }
+        let mut project = overlay(disk.data.as_object().unwrap_or(&Map::new()), edited);
+        project.insert("editedAt".into(), now_ms().into());
+        let project = Value::Object(project);
+        let text = json::pretty(&project);
+        self.backup(id, &disk.text)?;
+        let file = self.dir_of(id)?.join("project.json");
+        let temp = file.with_file_name("project.json.dnl-editor.tmp");
+        fs::write(&temp, &text)?;
+        fs::rename(&temp, &file)?;
+        ok(json!({ "project": project, "hash": hash_of(&text) }))
+    }
+
+    fn list(&self) -> Value {
+        let mut out = vec![];
+        for e in fs::read_dir(&self.projects).into_iter().flatten().flatten() {
+            let id = e.file_name().to_string_lossy().into_owned();
+            if !e.file_type().is_ok_and(|t| t.is_dir()) || !is_id(&id, 64) { continue; }
+            let error = match self.load(&id) {
+                Ok(p) => match summary(&id, &p.data) { Some(s) => { out.push(s); continue } None => "專案內容不完整".to_owned() },
+                Err(e) if e.code == "not-found" => continue,
+                Err(e) => e.message,
+            };
+            out.push(json!({ "id": id, "title": id, "error": error }));
+        }
+        let when = |p: &Value| p.get("editedAt").and_then(Value::as_f64).unwrap_or(0.0);
+        out.sort_by(|a, b| when(b).total_cmp(&when(a)));
+        out.into()
+    }
+
+    fn list_backups(&self, id: &str) -> Value {
+        let dir = self.backups.join(id);
+        // 壞掉的備份不列出
+        json_names(&dir).iter().rev().filter_map(|name| {
+            let p = json::parse(&String::from_utf8_lossy(&fs::read(dir.join(name)).ok()?)).ok()?;
+            let counts = [p.get("lines")?.as_array()?.len(), p.get("characters")?.as_array()?.len()];
+            let mut out = Map::from_iter([("name".to_owned(), json!(name))]);
+            copy(&p, &mut out, &["editedAt", "title"]);
+            out.insert("lines".into(), counts[0].into());
+            out.insert("characters".into(), counts[1].into());
+            Some(Value::Object(out))
+        }).collect()
+    }
+
+    fn thumb(&self, id: &str) -> Result<PathBuf> {
+        let at = match self.load(id)?.data.get("thumbnailMs") { Some(Value::Number(n)) => json::number(n), _ => "undefined".into() };
+        let thumbs = self.projects.join("..").join("thumbs");
+        [thumbs.join(format!("edit-{id}-at-{at}.jpg")), self.dir_of(id)?.join("workshop-preview.jpg"), thumbs.join(format!("editor-test-{id}.jpg"))]
+            .into_iter().find(|f| f.exists()).map_or_else(|| fail(404, "no-thumb", "沒有縮圖"), Ok)
+    }
+}
+
+fn copy(from: &Value, to: &mut Map<String, Value>, keys: &[&str]) {
+    for key in keys { if let Some(v) = from.get(*key) { to.insert((*key).into(), v.clone()); } }
+}
+
+fn summary(id: &str, p: &Value) -> Option<Value> {
+    let mut out = Map::from_iter([("id".to_owned(), json!(id))]);
+    copy(p, &mut out, &["title", "durationMs"]);
+    out.insert("lines".into(), p.get("lines")?.as_array()?.len().into());
+    copy(p, &mut out, &["editedAt"]);
+    let characters = p.get("characters")?.as_array()?.iter().map(|c| {
+        let mut one = Map::new();
+        copy(c, &mut one, &["name", "color"]);
+        Value::Object(one)
+    }).collect();
+    out.insert("characters".into(), characters);
+    copy(p, &mut out, &["workshopId"]);
+    Some(Value::Object(out))
+}
+
+fn ok(data: Value) -> Result<Response> {
+    Ok(Response {
+        status: 200,
+        headers: vec![("Content-Type", JSON_TYPE.into()), ("Cache-Control", "no-store".into())],
+        body: json::compact(&data).into_bytes(),
+    })
+}
+
+fn raw_body(req: &Request, limit: usize) -> Result<&[u8]> {
+    if req.body.len() > limit { fail(413, "too-large", "資料太大") } else { Ok(&req.body) }
+}
+
+fn body(req: &Request, limit: usize) -> Result<Value> {
+    json::parse(&String::from_utf8_lossy(raw_body(req, limit)?))
+        .or_else(|_| fail(400, "bad-json", "內容不是有效的 JSON"))
+}
+
+/// decodeURIComponent：壞掉的 % 編碼視為錯誤
+fn decode(part: &str) -> Result<String> {
+    let (src, mut out, mut i) = (part.as_bytes(), vec![], 0);
+    while i < src.len() {
+        if src[i] != b'%' { out.push(src[i]); i += 1; continue; }
+        let hex = src.get(i + 1..i + 3).filter(|h| h.iter().all(u8::is_ascii_hexdigit)).and_then(|h| std::str::from_utf8(h).ok());
+        let Some(hex) = hex else { return fail(400, "server", "網址不正確") };
+        out.push(u8::from_str_radix(hex, 16).unwrap_or(0));
+        i += 3;
+    }
+    String::from_utf8(out).or_else(|_| fail(400, "server", "網址不正確"))
+}
+
+fn is_media_name(name: &str) -> bool {
+    let Some((stem, ext)) = name.rsplit_once('.') else { return false };
+    matches!(ext.to_ascii_lowercase().as_str(), "webm" | "mp4" | "ogg" | "opus" | "wav" | "png" | "jpg" | "jpeg" | "webp")
+        && stem.bytes().next().is_some_and(is_word)
+        && stem.bytes().all(|b| is_word(b) || b == b'.')
+}
+
+fn mime(name: &str) -> &'static str {
+    match name.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
+        "html" => "text/html; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "webm" => "video/webm",
+        "mp4" => "video/mp4",
+        "ogg" | "opus" => "audio/ogg",
+        "wav" => "audio/wav",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        // 以下原版沒有，給 Vue、Angular 的產物用
+        "svg" => "image/svg+xml",
+        "ico" => "image/x-icon",
+        "json" | "map" | "webmanifest" => "application/json; charset=utf-8",
+        "woff2" => "font/woff2",
+        "woff" => "font/woff",
+        "wasm" => "application/wasm",
+        "txt" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+fn file_headers(name: &str, len: usize) -> Vec<(&'static str, String)> {
+    vec![
+        ("Content-Type", mime(name).into()), ("Accept-Ranges", "bytes".into()), ("Cache-Control", "no-cache".into()),
+        ("X-Content-Type-Options", "nosniff".into()), ("Content-Length", len.to_string()),
+    ]
+}
+
+/// `bytes=a-b`、`bytes=a-`、`bytes=-n`；看不懂就當作沒有
+fn parse_range(header: Option<&String>) -> Option<(Option<i64>, Option<i64>)> {
+    let (a, b) = header?.strip_prefix("bytes=")?.split_once('-')?;
+    let digits = |s: &str| s.bytes().all(|c| c.is_ascii_digit());
+    let num = |s: &str| (!s.is_empty()).then(|| s.parse().unwrap_or(i64::MAX));
+    (digits(a) && digits(b) && !(a.is_empty() && b.is_empty())).then(|| (num(a), num(b)))
+}
+
+fn send_file(req: &Request, path: &Path) -> Result<Response> {
+    let Some(size) = fs::metadata(path).ok().filter(|m| m.is_file()).map(|m| m.len() as i64) else { return fail(404, "not-found", "找不到檔案") };
+    let (mut start, mut end, mut status) = (0, size - 1, 200);
+    if let Some(range) = parse_range(req.headers.get("range")) {
+        match range {
+            (Some(a), Some(b)) => { start = a; end = end.min(b); }
+            (Some(a), None) => { start = a; end = end.min(a.saturating_add(OPEN_RANGE_MAX - 1)); }
+            (None, n) => start = (size - n.unwrap_or(0)).max(0),
+        }
+        if start > end { return Ok(Response { status: 416, headers: vec![("Content-Range", format!("bytes */{size}"))], body: vec![] }); }
+        status = 206;
+    }
+    let len = (end - start + 1).max(0) as usize;
+    let mut headers = file_headers(&path.to_string_lossy(), len);
+    if status == 206 { headers.push(("Content-Range", format!("bytes {start}-{end}/{size}"))); }
+    let mut data = vec![];
+    if req.method != "HEAD" {
+        data.resize(len, 0);
+        let mut file = fs::File::open(path)?;
+        file.seek(SeekFrom::Start(start as u64))?;
+        file.read_exact(&mut data)?;
+    }
+    Ok(Response { status, headers, body: data })
+}
+
+fn json_names(dir: &Path) -> Vec<String> {
+    let mut all: Vec<String> = fs::read_dir(dir).into_iter().flatten().flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".json")).collect();
+    all.sort();
+    all
+}
+
+fn hash_of(text: &str) -> String { Sha256::digest(text).iter().map(|b| format!("{b:02x}")).collect() }
+
+fn now_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) }
+
+/// 和 `new Date(ms).toISOString().replace(/[:.]/g, '-')` 相同，備份檔名才能和原版一起排序
+fn stamp(ms: u64) -> String {
+    let (days, rest) = (ms / 86_400_000, ms % 86_400_000);
+    // 格里曆換算（Howard Hinnant 的 civil_from_days）
+    let z = days + 719_468;
+    let (era, doe) = (z / 146_097, z % 146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    let y = yoe + era * 400 + u64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}T{:02}-{:02}-{:02}-{:03}Z", rest / 3_600_000, rest / 60_000 % 60, rest / 1000 % 60, rest % 1000)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 備份檔名和原版相同() {
+        assert_eq!(stamp(0), "1970-01-01T00-00-00-000Z");
+        assert_eq!(stamp(1_709_210_096_007), "2024-02-29T12-34-56-007Z");
+        assert_eq!(stamp(1_798_761_599_999), "2026-12-31T23-59-59-999Z");
+    }
+
+    #[test]
+    fn 影音檔名() {
+        for ok in ["video.webm", "p-1.PNG", "a.b.ogg"] { assert!(is_media_name(ok), "{ok}"); }
+        for bad in ["project.json", ".webm", "..webm", "a/b.webm", "a b.webm", "webm", "a.webm:x.png"] { assert!(!is_media_name(bad), "{bad}"); }
+    }
+}

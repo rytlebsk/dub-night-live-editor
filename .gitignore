@@ -1,4 +1,10 @@
 backups/
 dist/
+dist-ui/
 node_modules/
+src-tauri/target/
+src-tauri/gen/
+.test/
+.e2e/
+__pycache__/
 *.tmp

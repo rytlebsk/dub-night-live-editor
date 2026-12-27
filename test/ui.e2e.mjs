@@ -1,0 +1,393 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import test, { after, before, beforeEach, afterEach } from 'node:test';
+import { chromium } from 'playwright-core';
+import { BACKUPS, IDS, projectFile, reset } from '../dev/backend.mjs';
+
+const URL_ = process.env.DNL_URL;
+let browser, page, errors;
+before(async () => { browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--autoplay-policy=no-user-gesture-required'] }); });
+after(() => browser.close());
+beforeEach(async () => {
+  await reset();
+  page = await (await browser.newContext({ viewport: { width: 1500, height: 900 }, acceptDownloads: true })).newPage();
+  errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !m.text().startsWith('Failed to load resource')) errors.push(m.text()); });
+});
+afterEach(async () => { const seen = errors; await page.context().close(); assert.deepEqual(seen, []); });
+
+/* ---------- 小工具 ---------- */
+const open = async (key = 'demo') => { await page.goto(`${URL_}#${IDS[key]}`); await page.locator('.blk').first().waitFor(); };
+const disk = async (key = 'demo') => JSON.parse(await fs.readFile(projectFile(key), 'utf8'));
+const blk = (id) => page.locator(`.blk[data-id="${id}"]`);
+const row = (id) => page.locator(`.row[data-id="${id}"]`);
+const time = async (id) => (await blk(id).getAttribute('title')).split('\n').at(-1);
+const laneOf = (id) => blk(id).evaluate((el) => el.closest('.lane').dataset.char);
+const on = () => page.locator('.blk.on').evaluateAll((els) => els.map((e) => e.dataset.id).sort());
+const count = () => page.locator('.blk').count();
+const clock = async () => { await page.waitForTimeout(50); return page.locator('#clock').textContent(); }; // 時鐘跟著畫面更新
+const secs = async () => { const [m, s] = (await clock()).split(':'); return m * 60 + Number(s); };
+const key = (k) => page.keyboard.press(k);
+const toast = (text) => page.locator('#toasts div', { hasText: text }).last().waitFor({ timeout: 3000 });
+const dlg = (name) => page.locator('#dialog').getByRole('button', { name, exact: true });
+const insp = page_ => page_.locator('#inspector');
+const until = async (fn, want, ms = 3000) => { const end = Date.now() + ms; let v; do { v = await fn(); if (typeof want === 'function' ? want(v) : v === want) return v; await page.waitForTimeout(30); } while (Date.now() < end); assert.fail(`等不到，最後是 ${JSON.stringify(v)}`); };
+const seekTo = async (ms) => { // 點波形列
+  const r = await page.locator('.lane.top canvas').boundingBox();
+  const scale = await blk('l1').evaluate((el) => el.getBoundingClientRect().width / 1.8);
+  await page.mouse.click(r.x + ms / 1000 * scale, r.y + 45);
+};
+const box = (id) => blk(id).boundingBox();
+const drag = async (from, to, opts = {}) => {
+  if (opts.key) await page.keyboard.down(opts.key);
+  await page.mouse.move(from.x, from.y); await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 }); await page.mouse.move(to.x, to.y, { steps: 4 });
+  await opts.during?.();
+  await page.mouse.up();
+  if (opts.key) await page.keyboard.up(opts.key);
+};
+const mid = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+// 遊戲可能真的在執行，這時按「仍要存檔」
+const save = async () => {
+  await key('Control+s');
+  const done = page.locator('#toasts div', { hasText: '已存檔' }).last(), force = dlg('仍要存檔');
+  await done.or(force).first().waitFor();
+  if (await force.isVisible()) await force.click();
+  await done.waitFor();
+};
+const chooseFile = async (button, file, n = 0) => { const c = page.waitForEvent('filechooser'); await page.getByRole('button', { name: button, exact: true }).nth(n).click(); await (await c).setFiles(file); };
+const downloaded = async (act) => { const d = page.waitForEvent('download'); await act(); const f = await d; return { name: f.suggestedFilename(), text: await fs.readFile(await f.path(), 'utf8') }; };
+const tab = (name) => page.locator('#tabs').getByRole('tab', { name }).click();
+
+/* ---------- 專案清單 ---------- */
+test('專案清單：卡片、開啟、回清單', async () => {
+  await page.goto(URL_);
+  const card = page.locator('.card', { hasText: '測試專案' });
+  await card.waitFor();
+  assert.equal(await page.locator('.card').count(), 3);
+  assert.match(await card.textContent(), /0:40，11 句編輯於/);
+  assert.match(await page.locator('.card', { hasText: '各種狀況' }).textContent(), /已發布/);
+  assert.equal(await card.locator('.dots i').count(), 3);
+  await until(() => card.locator('span.pic').count(), 1); // 沒有縮圖
+  await card.click();
+  await blk('l1').waitFor();
+  assert.equal(new URL(page.url()).hash, `#${IDS.demo}`);
+  assert.equal(await page.title(), '測試專案');
+  await page.locator('#back').click();
+  await card.waitFor();
+  assert.equal(await page.title(), 'Dub Night Live 專案編輯器');
+});
+test('打不開的專案：回清單並提示；壞掉的專案卡片停用', async () => {
+  await fs.writeFile(projectFile('rich'), '{');
+  await page.goto(`${URL_}#nope`);
+  await toast('找不到這個專案');
+  const bad = page.locator('.card', { hasText: '無法開啟' });
+  await bad.waitFor();
+  assert.ok(await bad.isDisabled());
+});
+test('伺服器出錯：顯示原因並可以再試', async () => {
+  await page.route('**/api/projects', (r) => r.abort());
+  await page.goto(URL_);
+  await page.getByText('無法讀取專案').waitFor();
+  await page.unroute('**/api/projects');
+  await page.getByRole('button', { name: '再試一次' }).click();
+  await page.locator('.card').first().waitFor();
+});
+
+/* ---------- 播放 ---------- */
+test('播放：空白鍵、暫停、方向鍵、字幕、目前列、混音與速度', async () => {
+  await open(); await page.waitForTimeout(600);
+  await key(' '); await until(secs, (v) => v > 0.5);
+  assert.equal(await page.locator('#play').textContent(), '暫停');
+  const video = await page.locator('#video').evaluate((v) => ({ paused: v.paused, t: v.currentTime }));
+  assert.equal(video.paused, false);
+  await page.locator('#mix').selectOption('vocals'); await page.locator('#rate').selectOption('0.5');
+  const a = await secs(); await page.waitForTimeout(1000); const b = await secs();
+  assert.ok(b - a > 0.3 && b - a < 0.75, `半速：${b - a}`);
+  assert.equal(await page.locator('#video').evaluate((v) => v.playbackRate), 0.5);
+  await page.locator('#rate').evaluate((el) => el.blur());
+  await key(' '); await until(() => page.locator('#play').textContent(), '播放');
+  await seekTo(5500);
+  assert.match(await page.locator('#caption').textContent(), /阿藍還有三分鐘/);
+  assert.match(await row('l2').getAttribute('class'), /now/);
+  const t = await secs(); await key('ArrowRight'); await until(async () => Math.round((await secs() - t) * 10), 1);
+  await key('Shift+ArrowLeft'); await until(async () => Math.round((await secs() - t) * 10), -9);
+  await seekTo(35000);
+  assert.match(await page.locator('#caption').textContent(), /小桃、阿藍、檸檬一起唱！/);
+});
+test('播放選取的台詞與循環', async () => {
+  await open(); await page.waitForTimeout(600);
+  await row('l1').locator('.who').click(); await key('Enter');
+  await until(secs, 3); // 停在結尾
+  assert.equal(await page.locator('#play').textContent(), '播放');
+  await page.locator('#loop').check(); await page.locator('#loop').evaluate((el) => el.blur());
+  await key(' '); await until(secs, (v) => v > 2.7 && v < 3); await until(secs, (v) => v < 1.6);
+  await key(' ');
+});
+test('聲音載入失敗時提示，仍可編輯', async () => {
+  await page.route('**/vocals.ogg', (r) => r.fulfill({ status: 404, body: '' }));
+  await open(); await toast('聲音載入失敗'); assert.equal(await count(), 11);
+});
+
+/* ---------- 快捷鍵 ---------- */
+test('N 新增、文字輸入、Delete、復原重做', async () => {
+  await open(); await seekTo(8000); await key('n');
+  await until(count, 12);
+  await page.keyboard.type('新的一句');
+  assert.equal(await insp(page).locator('textarea').inputValue(), '新的一句');
+  assert.match(await insp(page).textContent(), /4 \/ 300/);
+  await key('Escape'); await key('Delete'); await toast('已刪除 1 句'); assert.equal(await count(), 11);
+  await key('Control+z'); await until(count, 12);
+  await key('Control+z'); await until(async () => (await blk('l1').count()) && (await page.locator('.blk', { hasText: '沒有文字' }).count()), 1);
+  await key('Control+z'); await until(count, 11);
+  assert.ok(await page.locator('#undo').isDisabled());
+  await key('Control+y'); await key('Control+Shift+z'); await until(() => page.locator('.blk', { hasText: '新的一句' }).count(), 1);
+  assert.match(await page.title(), /^● /);
+});
+test('S 切開、M 合併', async () => {
+  await open(); await seekTo(2100); await key('Escape'); await key('s'); await until(count, 12);
+  assert.equal((await on()).length, 1);
+  assert.equal((await time('l1')).split(' ')[0], '0:01.200');
+  await blk('l1').click({ modifiers: ['Control'] }); await key('m'); await until(count, 11);
+  assert.equal(await time('l1'), '0:01.200 – 0:03.000');
+  await key('m'); await toast('要選取同一個角色的兩句以上才能合併');
+  await seekTo(4000); await key('s'); await toast('播放點不在台詞上');
+});
+test('[ ] 對齊播放點、Alt+方向鍵平移、數字鍵指定角色', async () => {
+  await open(); await row('l1').locator('.who').click();
+  await seekTo(1700); // 點波形列不會取消選取
+  assert.deepEqual(await on(), ['l1']);
+  const at = await clock(); await key('['); await until(async () => (await time('l1')).split(' – ')[0], at);
+  await key('Shift+ArrowRight'); const end = await clock(); await key(']'); await until(async () => (await time('l1')).split(' – ')[1], end);
+  const before = await time('l1'); await key('Alt+ArrowRight'); await key('Alt+ArrowRight'); await key('Alt+ArrowLeft');
+  assert.notEqual(await time('l1'), before); await key('Control+z'); await until(() => time('l1'), before); // 連按併成一步
+  await key('3'); await until(() => laneOf('l1'), 'c3');
+  await key('Control+a'); assert.equal((await on()).length, 11); await key('['); await toast('請先選取一句台詞');
+  await key('Escape'); assert.equal((await on()).length, 0);
+});
+test('Ctrl+D 往下複製、Ctrl+Shift+D 再製、Ctrl+↑↓ 換角色', async () => {
+  await open(); await row('l1').locator('.who').click();
+  await key('Control+d'); await until(count, 12); await key('Control+d'); await until(count, 13);
+  assert.equal((await on()).length, 3);
+  await key('Control+d'); await toast('所有角色都已經有這句了');
+  await key('Control+z'); await key('Control+z'); await until(count, 11);
+  await row('l2').locator('.who').click();
+  await key('Control+ArrowUp'); await until(() => laneOf('l2'), 'c1');
+  await key('Control+ArrowUp'); await toast('已經在最上面的角色');
+  await key('Control+ArrowDown'); await key('Control+ArrowDown'); await until(() => laneOf('l2'), 'c3');
+  await key('Control+ArrowDown'); await toast('已經在最下面的角色');
+  await key('Control+Shift+d'); await until(count, 12);
+  assert.match(await blk((await on())[0]).getAttribute('title'), /還有三分鐘\n0:07\.000 – 0:08\.800/);
+});
+test('↑↓ 選台詞、? 說明、對話框開著時快捷鍵停用', async () => {
+  await open(); await key('ArrowDown'); assert.deepEqual(await on(), ['l1']); await key('ArrowDown'); assert.deepEqual(await on(), ['l2']);
+  assert.equal(await clock(), '0:05.200');
+  await key('ArrowUp'); assert.deepEqual(await on(), ['l1']);
+  await key('?'); await page.locator('#dialog dl').waitFor(); assert.equal(await page.locator('#dialog dt').count(), 20);
+  await key('Delete'); await key('Escape'); await until(() => page.locator('#dialog').evaluate((d) => d.open), false); assert.equal(await count(), 11);
+});
+
+/* ---------- 時間軸 ---------- */
+test('拖曳：移動、吸附、換角色、Alt 不吸附、整組', async () => {
+  await open();
+  const b = await box('l1'), scale = b.width / 1.8;
+  await drag(mid(b), { x: mid(b).x + 2.15 * scale, y: mid(b).y }, { during: async () => assert.ok(await page.locator('#snapline').isVisible()) });
+  assert.equal(await time('l1'), '0:03.400 – 0:05.200'); // 結尾貼到 l2 開頭
+  assert.ok(await page.locator('#snapline').isHidden());
+  await key('Control+z'); await until(() => time('l1'), '0:01.200 – 0:03.000');
+  await drag(mid(b), { x: mid(b).x + 2.15 * scale, y: mid(b).y }, { key: 'Alt' });
+  assert.notEqual(await time('l1'), '0:03.400 – 0:05.200'); assert.notEqual(await time('l1'), '0:01.200 – 0:03.000');
+  await key('Control+z');
+  const l2 = await box('l2'); await drag(mid(b), { x: mid(b).x + 40, y: mid(l2).y }); assert.equal(await laneOf('l1'), 'c2');
+  await key('Control+z'); await until(() => laneOf('l1'), 'c1');
+  await row('l1').locator('.who').click(); await row('l2').locator('.who').click({ modifiers: ['Control'] });
+  await drag(mid(b), { x: 5, y: mid(b).y }); // 撞到開頭一起停
+  assert.equal(await time('l1'), '0:00.000 – 0:01.800'); assert.equal(await time('l2'), '0:04.000 – 0:05.800');
+});
+test('拖兩端改長度，最短 0.1 秒', async () => {
+  await open(); const b = await box('l1'), y = mid(b).y;
+  await drag({ x: b.x + b.width - 3, y }, { x: b.x + b.width + 17, y });
+  assert.match(await time('l1'), /^0:01\.200 – 0:03\.[1-9]/);
+  await drag({ x: b.x + 3, y }, { x: b.x + 400, y }); const [s, e] = (await time('l1')).split(' – ').map((t) => Number(t.slice(2)));
+  assert.equal(Math.round((e - s) * 1000), 100);
+});
+test('點選、Ctrl 多選、Shift 範圍、點空白取消、點兩下新增', async () => {
+  await open(); await blk('l1').click(); assert.deepEqual(await on(), ['l1']); assert.equal(await clock(), '0:01.200');
+  await blk('l3').click({ modifiers: ['Shift'] }); assert.deepEqual(await on(), ['l1', 'l2', 'l3']);
+  await blk('l2').click({ modifiers: ['Control'] }); assert.deepEqual(await on(), ['l1', 'l3']);
+  const b = await box('l2'), x = b.x - 40, y = mid(b).y;
+  await page.mouse.click(x, y); assert.equal((await on()).length, 0);
+  await page.waitForTimeout(450); await page.mouse.dblclick(x, y); await until(count, 12);
+  assert.equal(await laneOf((await on())[0]), 'c2');
+  assert.ok(await insp(page).locator('textarea').evaluate((el) => el === document.activeElement));
+});
+test('縮放：滑桿、Ctrl+滾輪、顯示全長；波形有畫出來', async () => {
+  await open(); await page.waitForTimeout(600); const w0 = (await box('l1')).width;
+  const ink = await page.locator('.lane.top canvas').evaluate((c) => { const d = c.getContext('2d').getImageData(0, c.height * 0.5, c.width, 10).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; });
+  assert.ok(ink > 1000, `波形像素 ${ink}`);
+  const b = await box('l5'), x = mid(b).x; await page.mouse.move(x, b.y);
+  await page.keyboard.down('Control'); for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -200); await page.keyboard.up('Control');
+  await until(async () => (await box('l1')).width, (w) => w > w0 * 3);
+  await until(async () => mid(await box('l5')).x - x, (d) => Math.abs(d) < 10); // 以滑鼠為中心
+  assert.ok(Number(await page.locator('#zoom').inputValue()) > 10);
+  await page.locator('#fit').click(); await until(async () => Math.abs((await box('l1')).width - w0) < 0.5, true);
+  await page.locator('#zoom').fill('100'); await until(async () => Math.round((await box('l1')).width), 720);
+});
+
+/* ---------- 清單與檢視欄 ---------- */
+test('清單打字：游標不跳、Enter 與方向鍵換列、打字併成一步復原', async () => {
+  await open(); const input = row('l1').locator('input'); await input.click(); await input.press('Home');
+  await page.keyboard.type('喂喂', { delay: 40 }); assert.equal(await input.inputValue(), '喂喂等等我們！');
+  assert.equal(await input.evaluate((el) => el.selectionStart), 2);
+  await key('Enter'); assert.deepEqual(await on(), ['l2']); await key('ArrowUp'); assert.deepEqual(await on(), ['l1']);
+  await key('Escape'); await key('Control+z'); await until(() => input.inputValue(), '等等我們！');
+});
+test('檢視欄：時間、角色、旗標、情緒、淡入淡出、刪除', async () => {
+  await open(); await row('l1').locator('.who').click(); const i = insp(page), start = i.getByLabel('開始時間');
+  await start.fill('0:01.5'); await start.press('Tab'); assert.equal(await start.inputValue(), '0:01.500');
+  await start.fill('亂打'); await start.press('Tab'); await toast('時間格式像'); assert.equal(await start.inputValue(), '0:01.500');
+  await i.getByLabel('結束延後 10 毫秒').click(); await until(() => time('l1'), '0:01.500 – 0:03.010');
+  assert.match(await i.textContent(), /長度 1\.510 秒/);
+  await i.getByLabel('草稿').check(); assert.match(await blk('l1').getAttribute('class'), /draft/);
+  await i.locator('select').first().selectOption('c2'); assert.equal(await laneOf('l1'), 'c2'); assert.equal(await i.getByLabel('草稿').isChecked(), false);
+  await i.getByLabel('擬音，不是對白').check(); await i.getByLabel('合唱，保留原本的人聲').check();
+  await i.getByLabel('情緒提示').fill('生氣'); await i.getByLabel('淡入（秒）').fill('0.3'); await i.getByLabel('淡入（秒）').press('Tab');
+  await i.getByLabel('淡出（秒）').fill('99'); await i.getByLabel('淡出（秒）').press('Tab'); assert.equal(await i.getByLabel('淡出（秒）').inputValue(), '1.51');
+  await i.getByLabel('淡入（秒）').fill('x'); await i.getByLabel('淡入（秒）').press('Tab'); await toast('請輸入秒數');
+  await save(); const l = (await disk()).lines.find((x) => x.id === 'l1');
+  assert.deepEqual({ ...l }, { id: 'l1', start_ms: 1500, end_ms: 3010, character: 'c2', text: '等等我們！', draft: false, kind: 'sfx', chorus: true, emotion: '生氣', fade_in_ms: 300, fade_out_ms: 1510 });
+  await i.getByRole('button', { name: '刪除' }).click(); assert.equal(await count(), 10);
+});
+test('多選檢視欄：各句不同、部分勾選、整組平移、合併', async () => {
+  await open(); await row('l1').locator('.who').click(); await row('l4').locator('.who').click({ modifiers: ['Control'] }); const i = insp(page);
+  await i.getByLabel('草稿').check(); await row('l2').locator('.who').click({ modifiers: ['Control'] });
+  assert.ok(await i.getByLabel('草稿').evaluate((el) => el.indeterminate)); assert.equal(await i.locator('select').first().inputValue(), '');
+  await i.getByLabel('平移毫秒數').fill('250'); await i.getByRole('button', { name: '延後', exact: true }).click(); await until(() => time('l1'), '0:01.450 – 0:03.250');
+  assert.equal(await i.getByLabel('平移毫秒數').inputValue(), '250');
+  await i.getByRole('button', { name: '合併' }).click(); await until(count, 10); assert.match(await blk('l1').textContent(), /等等我們！ 一起回家吧/);
+});
+test('聲音效果：加入、調整、移除、上限、套用第一句', async () => {
+  await open(); await row('l1').locator('.who').click(); const i = insp(page), add = i.getByLabel('加入效果');
+  await add.selectOption('reverb'); await add.selectOption('pan'); assert.equal(await i.locator('.fx').count(), 2); assert.equal(await add.inputValue(), '');
+  await i.locator('.fx').nth(1).locator('input').fill('0.2'); assert.match(await i.locator('.fx').nth(1).textContent(), /左60/);
+  await row('l2').locator('.who').click({ modifiers: ['Control'] }); await i.getByText('選取的台詞效果不同。').waitFor();
+  await i.getByRole('button', { name: '全部套用第一句的效果' }).click(); assert.equal(await i.locator('.fx').count(), 2);
+  await i.locator('.fx').first().getByRole('button', { name: '移除' }).click(); assert.equal(await i.locator('.fx').count(), 1);
+  for (let n = 0; n < 5; n++) await add.selectOption('echo'); assert.equal(await add.count(), 0);
+  await save(); const p = await disk(); assert.equal(p.lines[1].fx.length, 6); assert.deepEqual(p.lines[0].fx[0], { tool: 'pan', params: { position: 0.2 } });
+});
+test('複製給角色（合唱）', async () => {
+  await open(); await row('l1').locator('.who').click(); const go = () => insp(page).getByRole('button', { name: '複製給角色…' }).click();
+  await go(); await page.locator('#dialog').getByLabel('檸檬').check(); await dlg('複製給勾選的角色').click(); await toast('新增了 1 句'); assert.equal(await count(), 12);
+  await go(); await dlg('所有角色').click(); await toast('新增了 1 句'); assert.equal(await count(), 13);
+  await go(); await key('Escape'); await until(() => page.locator('#dialog').evaluate((d) => d.open), false); assert.equal(await count(), 13);
+});
+
+/* ---------- 其他分頁 ---------- */
+test('角色：改名、顏色、排序、新增上限、刪除與轉移', async () => {
+  await open(); await tab('角色'); const cast = page.locator('.cast');
+  await cast.first().getByLabel('角色名稱').fill('桃子'); assert.equal(await page.locator('.lane[data-char=c1] .hd').textContent(), '桃子');
+  await cast.first().locator('input[type=color]').fill('#00ff00'); assert.equal(await blk('l1').evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(0, 255, 0)');
+  await page.getByRole('button', { name: '往下移' }).first().click(); assert.equal(await cast.nth(1).getByLabel('角色名稱').inputValue(), '桃子');
+  assert.ok(await cast.nth(1).evaluate((el) => el.contains(document.activeElement) && document.activeElement.textContent === '↓'));
+  await cast.nth(1).getByRole('button', { name: '4 句' }).click(); assert.equal((await on()).length, 4);
+  for (let n = 0; n < 5; n++) await page.getByRole('button', { name: '新增角色' }).click();
+  assert.ok(await page.getByRole('button', { name: '最多 8 個角色' }).isDisabled());
+  await cast.last().getByRole('button', { name: '刪除' }).click(); assert.equal(await cast.count(), 7);
+  await cast.nth(1).getByRole('button', { name: '刪除' }).click(); await page.locator('#dialog').getByLabel('台詞改給').selectOption('c3'); await dlg('轉移台詞並刪除角色').click();
+  await until(() => laneOf('l1'), 'c3'); assert.equal(await count(), 11);
+  await cast.first().getByRole('button', { name: '刪除' }).click(); await dlg('連台詞一起刪除').click(); await until(count, 7);
+});
+test('頭像：擷取畫面、上傳圖片', async () => {
+  await open(); await tab('角色'); await until(() => page.locator('#video').evaluate((v) => v.videoWidth), (w) => w > 0);
+  await page.getByRole('button', { name: '從畫面擷取頭像' }).first().click(); const crop = page.locator('.crop'); await crop.waitFor();
+  const r = await crop.boundingBox(); await page.mouse.click(r.x + r.width - 2, r.y + 2);
+  const f = await crop.locator('div').boundingBox(); assert.ok(Math.abs(f.x + f.width - r.x - r.width) < 2 && Math.abs(f.y - r.y) < 2, '貼齊右上角');
+  await page.locator('#dialog').getByLabel('範圍大小').last().fill('30'); await dlg('使用這個範圍').click(); await page.locator('img.face').waitFor();
+  assert.equal(await until(() => page.locator('img.face').first().evaluate((i) => i.naturalWidth), (w) => w > 0), 512);
+  await chooseFile('上傳圖片', 'public/icon.png', 1); await crop.waitFor(); await dlg('使用這個範圍').click(); await until(() => page.locator('img.face').count(), 2);
+  await save(); assert.match((await disk()).characters[0].portrait, /^portraits\/p-\d+\.png$/);
+});
+test('專案資訊：欄位、分類上限、自訂標籤、封面', async () => {
+  await open(); await tab('專案資訊'); const pane = page.locator('#pane');
+  await pane.getByLabel('標題').fill('新標題'); assert.equal(await page.locator('#title').textContent(), '新標題');
+  await pane.getByLabel('說明').fill('說明文字'); await pane.getByLabel('製作者').fill('我'); await pane.getByLabel('台詞語言').selectOption('ja'); await pane.getByLabel('年齡分級').selectOption('16+');
+  for (const t of ['動畫', '音樂', '電影', '卡通', '迷因']) await pane.getByRole('button', { name: t, exact: true }).click();
+  assert.ok(await pane.getByRole('button', { name: '遊戲', exact: true }).isDisabled()); await pane.getByRole('button', { name: '卡通', exact: true }).click();
+  const tag = pane.getByPlaceholder('輸入後按 Enter'); await tag.fill('#My Tag'); await tag.press('Enter'); await pane.getByLabel('移除標籤 my-tag').waitFor(); assert.equal(await tag.inputValue(), '');
+  await tag.fill('!'); await tag.press('Enter'); await toast('標籤只能用'); await tag.fill('my-tag'); await tag.press('Enter'); await toast('已經有這個標籤');
+  await seekTo(5000); const at = await clock(); await pane.getByRole('button', { name: '用目前畫面當封面' }).click(); await pane.getByRole('button', { name: `跳到 ${at}` }).waitFor();
+  await save(); const p = await disk();
+  assert.deepEqual([p.title, p.description, p.credits, p.language, p.languagePicked, p.ageRating, p.tags, p.customTags], ['新標題', '說明文字', '我', 'ja', true, '16+', ['anime', 'music', 'movies', 'memes'], ['my-tag']]);
+});
+test('檢查：數量、選取、前往', async () => {
+  await open('rich'); await tab('檢查'); await page.locator('.finding.fail').first().waitFor();
+  await page.locator('.finding', { hasText: '沒有文字' }).getByRole('button', { name: '選取' }).click(); await until(async () => (await on()).join(), 'x2'); assert.ok(await row('x2').isVisible());
+  await tab('檢查'); await page.locator('.finding', { hasText: '沒有頭像' }).getByRole('button', { name: '前往' }).click(); await page.locator('.cast').first().waitFor();
+});
+
+/* ---------- 匯入匯出 ---------- */
+test('SRT 匯出再匯入、從字幕建立、取代文字', async () => {
+  await open('rich'); const srt = await downloaded(() => page.getByRole('button', { name: '匯出 SRT' }).click());
+  assert.equal(srt.name, '各種狀況.srt'); assert.match(srt.text, /1\n00:00:01,200 --> 00:00:03,000\n小桃：等等我們！/);
+  await chooseFile('匯入 SRT', { name: 'a.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:07,500 --> 00:00:08,500\n檸檬：匯入的\n') });
+  await page.getByText('匯入 a.srt').waitFor(); await dlg('加入').click(); await toast('加入了 1 句'); assert.equal(await page.locator('.lane[data-char=c3] .blk', { hasText: '匯入的' }).count(), 1);
+  await page.getByRole('button', { name: '從字幕建立' }).click(); await page.getByText('略過 1 條聲音標記').waitFor(); await page.locator('#dialog').getByLabel('分配給').selectOption('c2'); await dlg('取代現有台詞').click(); await toast('加入了 2 句'); assert.equal(await count(), 2);
+  await page.getByRole('button', { name: '取代文字' }).click(); await page.locator('#dialog').getByLabel('尋找').fill('time'); await page.locator('#dialog').getByLabel('換成').fill('TIME'); await dlg('全部取代').click(); await toast('改了 1 句'); assert.equal(await page.locator('.blk', { hasText: 'Take your TIME' }).count(), 1);
+});
+test('CSV 匯出（兩種）、匯入翻譯、編碼錯誤', async () => {
+  await open(); const csv = async (b) => downloaded(async () => { await page.getByRole('button', { name: '匯出 CSV' }).click(); await dlg(b).click(); });
+  const all = await csv('每句一列'), grouped = await csv('合唱一列');
+  assert.equal(all.name, '測試專案.lines.csv'); assert.equal(all.text.trim().split('\r\n').length, 12); assert.equal(grouped.name, '測試專案.歌詞對照.csv'); assert.equal(grouped.text.trim().split('\r\n').length, 10);
+  await chooseFile('匯入 CSV', { name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from('id,zh-TW,ja\r\nl1,改過的,待って\r\nl9,,歌おう\r\nzz,a,b\r\n') });
+  await toast('台詞改了 1 句，ja 翻譯 4 句，略過 1 列對不上的'); await row('l1').locator('.who').click(); assert.match(await insp(page).textContent(), /翻譯（ja）待って/);
+  await save(); assert.deepEqual((await disk()).translations.ja.l11, { text: '歌おう', src: '一起唱！' });
+  await chooseFile('匯入 CSV', { name: 'b.csv', mimeType: 'text/csv', buffer: Buffer.from([0x69, 0x64, 0xff, 0xfe]) }); await page.getByText('檔案不是 UTF-8 編碼').waitFor(); await dlg('關閉').click();
+  await chooseFile('匯入 CSV', { name: 'c.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n1,2') }); await page.getByText('找不到 id 欄').waitFor();
+});
+
+/* ---------- 存檔 ---------- */
+test('存檔、備份與還原', async () => {
+  await open(); await key('Control+s'); await toast('沒有需要存的修改');
+  await row('l1').locator('input').fill('第一版'); await save(); assert.equal(await page.locator('#save-state').textContent(), '已存檔'); assert.equal((await disk()).lines[0].text, '第一版');
+  assert.equal((await fs.readdir(`${BACKUPS}/${IDS.demo}`)).length, 1);
+  await row('l1').locator('input').fill('沒存的'); await page.locator('#backups').click(); await page.locator('.old').getByRole('button', { name: '還原' }).click(); await dlg('放棄並還原').click();
+  const force = dlg('仍要還原'), done = page.locator('#toasts div', { hasText: '已還原' }); await force.or(done).first().waitFor(); if (await force.isVisible()) await force.click(); await done.waitFor();
+  assert.equal(await row('l1').locator('input').inputValue(), '等等我們！'); assert.equal((await disk()).lines[0].text, '等等我們！'); assert.ok(await page.locator('#undo').isDisabled());
+});
+test('遊戲執行中（423）：取消不存、仍要存檔', async () => {
+  await page.route('**/api/projects/*', async (r) => (r.request().method() === 'PUT' && !r.request().postDataJSON().force
+    ? r.fulfill({ status: 423, json: { error: 'game-running', message: '遊戲正在執行' } }) : r.continue()));
+  await open(); await row('l1').locator('input').fill('改'); await page.locator('#save').click(); await dlg('取消').click();
+  await until(() => page.locator('#save-state').textContent(), '有修改還沒存檔'); assert.equal((await disk()).lines[0].text, '等等我們！');
+  await page.locator('#save').click(); await dlg('仍要存檔').click(); await toast('已存檔'); assert.equal((await disk()).lines[0].text, '改');
+});
+for (const [choice, text] of [['載入新版本，放棄我的修改', '別人改的'], ['用我的版本覆蓋', '我改的']]) {
+  test(`衝突（409）：${choice}`, async () => {
+    await open(); await row('l1').locator('input').fill('我改的');
+    const p = await disk(); p.lines[0].text = '別人改的'; await fs.writeFile(projectFile('demo'), JSON.stringify(p));
+    await page.locator('#save').click(); await dlg(choice).click();
+    if (text === '我改的') { const f = dlg('仍要存檔'), d = page.locator('#toasts div', { hasText: '已存檔' }); await f.or(d).first().waitFor(); if (await f.isVisible()) await f.click(); await d.waitFor(); }
+    await until(() => row('l1').locator('input').inputValue(), text); await until(() => page.locator('#save-state').textContent(), '已存檔'); assert.equal((await disk()).lines[0].text, text);
+  });
+}
+test('其他存檔錯誤會顯示原因', async () => {
+  await page.route('**/api/projects/*', (r) => (r.request().method() === 'PUT' ? r.abort() : r.continue()));
+  await open(); await row('l1').locator('input').fill('改'); await page.locator('#save').click(); await page.getByText('連不上編輯器的伺服器').waitFor(); await dlg('關閉').click(); assert.equal(await page.locator('#save-state').textContent(), '有修改還沒存檔');
+});
+test('未存離開：清單前詢問、重新整理會攔、__dnlDirty', async () => {
+  await open(); assert.equal(await page.evaluate(() => window.__dnlDirty()), false);
+  await row('l1').locator('input').fill('改'); assert.equal(await page.evaluate(() => window.__dnlDirty()), true);
+  const asked = page.waitForEvent('dialog'); const reload = page.reload().catch(() => {}); const d = await asked; assert.equal(d.type(), 'beforeunload'); await d.dismiss(); await Promise.race([reload, page.waitForTimeout(300)]);
+  await page.locator('#back').click(); await dlg('取消').click(); assert.equal(await count(), 11);
+  await page.locator('#back').click(); await dlg('不存檔').click(); await page.locator('.card').first().waitFor(); assert.equal((await disk()).lines[0].text, '等等我們！');
+  assert.equal(await page.evaluate(() => window.__dnlDirty()), false);
+});
+test('播放時時間軸跟著捲動、跳到封面、超過 200 句時擋下新增', async () => {
+  await open(); await page.waitForTimeout(600); await page.locator('#zoom').fill('100'); await page.locator('#zoom').evaluate((el) => el.blur());
+  await key(' '); await until(() => page.locator('#tl').evaluate((el) => el.scrollLeft), (x) => x > 300, 6000); await key(' ');
+  await tab('專案資訊'); await page.getByRole('button', { name: '跳到 0:02.000' }).click(); assert.equal(await clock(), '0:02.000');
+  await page.goto('about:blank'); await open('big'); assert.equal(await count(), 300); await key('n'); await toast('台詞上限是 200 句'); assert.equal(await count(), 300);
+  await tab('檢查'); await page.getByText('台詞共 300 句，上限是 200 句').waitFor();
+});

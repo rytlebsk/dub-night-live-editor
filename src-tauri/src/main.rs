@@ -1,0 +1,168 @@
+// Dub Night Live 編輯器的外殼：一個視窗，畫面和 API 都從自訂協定 dnl:// 提供，不開任何連接埠。
+// 畫面是 tauri.conf.json 的 frontendDist，編譯時包進執行檔；外殼不認得裡面的內容。
+#![windows_subsystem = "windows"]
+
+use dnl_core::api::{Api, Request};
+use std::collections::{HashMap, HashSet};
+use std::path::{absolute, PathBuf};
+use std::ptr::null;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::http::{Response, StatusCode};
+use tauri::webview::{Color, NewWindowResponse};
+use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_window_state::StateFlags;
+use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+};
+use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONWARNING, MB_YESNO, SW_SHOWNORMAL,
+};
+
+const GAME: &str = "Dub Night Live.exe";
+
+fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
+
+fn game_running() -> bool {
+    static CACHE: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, value)) = *cache { if at.elapsed() < Duration::from_secs(2) { return value; } }
+    let mut found = false;
+    unsafe {
+        let list = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if list != INVALID_HANDLE_VALUE {
+            let mut e: PROCESSENTRY32W = std::mem::zeroed();
+            e.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+            let mut more = Process32FirstW(list, &mut e);
+            while more != 0 && !found {
+                let len = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len());
+                found = String::from_utf16_lossy(&e.szExeFile[..len]).eq_ignore_ascii_case(GAME);
+                more = Process32NextW(list, &mut e);
+            }
+            CloseHandle(list);
+        }
+    }
+    *cache = Some((Instant::now(), found));
+    found
+}
+
+fn open_outside(url: &Url) {
+    if !matches!(url.scheme(), "http" | "https" | "mailto") { return; }
+    unsafe { ShellExecuteW(std::ptr::null_mut(), wide("open").as_ptr(), wide(url.as_str()).as_ptr(), null(), null(), SW_SHOWNORMAL); }
+}
+
+fn arg(name: &str) -> Option<PathBuf> {
+    let mut args = std::env::args_os().skip(1);
+    args.find(|a| a == name)?;
+    args.next().map(PathBuf::from)
+}
+
+/// 問畫面有沒有還沒存的修改，再決定關不關。在背景執行緒跑，畫面卡死也不會連外殼一起卡住。
+fn close(window: WebviewWindow, api: Arc<Api>, title: String) {
+    let (tx, rx) = mpsc::channel();
+    let asked = window.eval_with_callback("(() => { try { return !!window.__dnlDirty?.(); } catch { return true; } })()", move |r| { let _ = tx.send(r); });
+    let answer = asked.ok().and_then(|_| rx.recv_timeout(Duration::from_secs(2)).ok());
+    let question = match answer.as_deref() {
+        Some("false") => None,
+        Some("true") => Some("有還沒存的修改，關閉後會消失。\n\n要關閉嗎？"),
+        _ => Some("畫面沒有回應，還沒存的修改會消失。\n\n要關閉嗎？"),
+    };
+    if let Some(text) = question {
+        let owner = window.hwnd().map_or(std::ptr::null_mut(), |h| h.0);
+        let yes = unsafe { MessageBoxW(owner, wide(text).as_ptr(), wide(&title).as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) } == IDYES;
+        if !yes { return; }
+    }
+    api.finish_writes(Duration::from_secs(5));
+    let _ = window.destroy();
+}
+
+fn show(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+fn main() {
+    let result = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_window_state::Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build())
+        .register_asynchronous_uri_scheme_protocol("dnl", |ctx, req, responder| {
+            let api = ctx.app_handle().state::<Arc<Api>>().inner().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let (head, body) = req.into_parts();
+                let headers: HashMap<_, _> = head.headers.iter()
+                    .filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned()))).collect();
+                let res = api.handle(&Request {
+                    method: head.method.as_str().into(), host: head.uri.host().unwrap_or("").into(),
+                    path: head.uri.path_and_query().map_or("/", |p| p.as_str()).into(), headers, body,
+                });
+                let mut out = Response::builder().status(res.status);
+                for (k, v) in res.headers { out = out.header(k, v); }
+                responder.respond(out.body(res.body).unwrap_or_else(|_| {
+                    let mut failed = Response::new(vec![]);
+                    *failed.status_mut() = StatusCode::INTERNAL_SERVER_ERROR;
+                    failed
+                }));
+            });
+        })
+        .setup(|app| {
+            let title = app.config().product_name.clone().unwrap_or_else(|| app.package_info().name.clone());
+            let projects = match arg("--projects") {
+                Some(dir) => dir,
+                None => PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("dub-night-live").join("editor-projects"),
+            };
+            let backups = match arg("--backups") {
+                Some(dir) => dir,
+                None => std::env::current_exe()?.with_file_name("backups"),
+            };
+            let assets = app.asset_resolver();
+            let names: HashSet<String> = assets.iter().map(|(k, _)| k.trim_start_matches('/').to_owned()).collect();
+            // 解析器找不到檔案時會改給 index.html，所以先確認真的有這個檔
+            let ui = move |name: &str| names.contains(name).then(|| assets.get(name.to_owned()).map(|a| a.bytes)).flatten();
+            let api = Arc::new(Api::new(absolute(projects)?, absolute(backups)?, ui, game_running));
+            app.manage(api.clone());
+
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol(Url::parse("dnl://localhost/")?))
+                .title(&title)
+                .inner_size(1440.0, 900.0)
+                .min_inner_size(640.0, 480.0)
+                .prevent_overflow()
+                .center()
+                .visible(false) // 等位置還原好再出現
+                .background_color(Color(0x16, 0x18, 0x1b, 0xff))
+                .disable_drag_drop_handler()
+                .on_document_title_changed(|w, t| { let _ = w.set_title(&t); })
+                .on_navigation(|url| {
+                    let ours = url.scheme() == "dnl" || url.host_str() == Some("dnl.localhost") || matches!(url.scheme(), "about" | "blob");
+                    if !ours { open_outside(url); }
+                    ours
+                })
+                .on_new_window(|url, _| { open_outside(&url); NewWindowResponse::Deny })
+                .build()?;
+            let closing = Arc::new(AtomicBool::new(false));
+            window.on_window_event({
+                let window = window.clone();
+                move |event| {
+                    let WindowEvent::CloseRequested { api: request, .. } = event else { return };
+                    request.prevent_close();
+                    if closing.swap(true, Ordering::SeqCst) { return; } // 已經在問了
+                    let (window, api, title, closing) = (window.clone(), api.clone(), title.clone(), closing.clone());
+                    std::thread::spawn(move || { close(window, api, title); closing.store(false, Ordering::SeqCst); });
+                }
+            });
+            window.show()?;
+            window.set_focus()?;
+            Ok(())
+        })
+        .run(tauri::generate_context!());
+    if let Err(e) = result {
+        let text = format!("無法啟動。\n\n{e}\n\n如果是第一次使用，請確認已安裝 Microsoft Edge WebView2 Runtime。");
+        unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide("Dub Night Live 編輯器").as_ptr(), MB_ICONERROR); }
+        std::process::exit(1);
+    }
+}

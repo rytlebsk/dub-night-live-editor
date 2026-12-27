@@ -1,7 +1,27 @@
 {
   "name": "dub-night-live-editor",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
-  "scripts": { "start": "node server.js", "test": "node --test", "build": "node desktop/build.mjs", "release": "node desktop/build.mjs --zip" }
+  "scripts": {
+    "dev": "vite",
+    "backend": "node dev/backend.mjs",
+    "build:ui": "vue-tsc --noEmit && vite build",
+    "build": "tauri build --no-bundle -- -j 8",
+    "release": "npm run build && node dev/release.mjs",
+    "test": "node --test test/core.test.js test/server.test.js && cargo test --manifest-path src-tauri/Cargo.toml -j 8",
+    "test:ui": "npm run build:ui && node test/run-ui.mjs",
+    "test:app": "python -X utf8 test/app.py"
+  },
+  "dependencies": {
+    "vue": "^3.5.48"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "playwright-core": "^1.66.1",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.6",
+    "vue-tsc": "^3.4.5"
+  }
 }

@@ -1,0 +1,105 @@
+import { nextTick, ref } from 'vue';
+import BackupsDialog from '../components/dialogs/BackupsDialog.vue';
+import { api, codeOf, messageOf, type Backup, type ProjectSummary, type Status } from '../lib/api';
+import { CANCEL, ask, openDialog } from './dialogs';
+import { adopt, close, dirty, markSaved, snapshot, state, view } from './editor';
+import { loadAudio, stop } from './playback';
+import { box, fit } from './timeline';
+import { toast } from './toasts';
+
+/* ---------- 專案清單 ---------- */
+export const shelf = ref<{ status: Status; projects: ProjectSummary[] } | { error: string } | null>(null);
+
+export async function showShelf() {
+  stop(); close();
+  view.value = 'shelf';
+  history.replaceState(null, '', '/');
+  try {
+    const [status, projects] = await Promise.all([api.status(), api.projects()]);
+    shelf.value = { status, projects };
+  } catch (e) { shelf.value = { error: messageOf(e) }; }
+}
+
+export async function openProject(id: string) {
+  try {
+    const { project, hash } = await api.project(id);
+    adopt(id, project, hash);
+  } catch (e) {
+    await showShelf();
+    toast(messageOf(e));
+    return;
+  }
+  view.value = 'editor';
+  history.replaceState(null, '', `#${id}`);
+  await nextTick();
+  box.value?.scrollTo(0, 0);
+  fit();
+  try { await loadAudio(id, state.project!); }
+  catch (e) { if (state.id === id) toast(`聲音載入失敗：${messageOf(e)}`); }
+}
+
+/* ---------- 存檔 ---------- */
+export async function save(force = false): Promise<boolean> {
+  const id = state.id;
+  if (!id || !state.project || state.saving) return false;
+  if (!dirty.value && !force) { toast('沒有需要存的修改'); return true; }
+  state.saving = true;
+  const sent = snapshot();
+  try {
+    const { hash } = await api.save(id, state.hash, state.project, force);
+    if (state.id === id) { state.hash = hash; markSaved(sent); }
+    toast('已存檔，存檔前的版本在「備份」裡');
+    return true;
+  } catch (e) {
+    state.saving = false;
+    if (codeOf(e) === 'game-running') {
+      const go = await ask('遊戲正在執行', '如果遊戲裡正開著這個專案，它自動存檔時會蓋掉你在這裡的修改。建議先在遊戲裡離開這個專案，或關閉遊戲。',
+        [CANCEL, { label: '仍要存檔', value: true, primary: true }]);
+      return go ? save(true) : false;
+    }
+    if (codeOf(e) === 'changed') return resolveConflict(id, force);
+    await ask('沒有存成功', messageOf(e));
+    return false;
+  } finally { state.saving = false; }
+}
+
+async function resolveConflict(id: string, force: boolean): Promise<boolean> {
+  const go = await ask<'load' | 'mine'>('專案在別的地方被改過了', '可能是遊戲或另一個分頁存了新版本。用你的版本覆蓋時，新版本會先放進備份。',
+    [CANCEL, { label: '載入新版本，放棄我的修改', value: 'load' }, { label: '用我的版本覆蓋', value: 'mine', primary: true }]);
+  if (go === 'load') { markSaved(); await openProject(id); }
+  if (go !== 'mine') return false;
+  try { state.hash = (await api.project(id)).hash; } catch (e) { toast(messageOf(e)); return false; }
+  return save(force);
+}
+
+export async function leave() {
+  if (dirty.value) {
+    const go = await ask<'drop' | 'save'>('有修改還沒存檔', '要先存檔再回到專案清單嗎？',
+      [CANCEL, { label: '不存檔', value: 'drop' }, { label: '存檔', value: 'save', primary: true }]);
+    if (!go || (go === 'save' && !await save())) return;
+  }
+  void showShelf();
+}
+
+/* ---------- 備份 ---------- */
+export async function browseBackups() {
+  const id = state.id!;
+  try {
+    const pick = await openDialog<Backup>(BackupsDialog, { list: await api.backups(id) });
+    if (!pick) return;
+    if (dirty.value && !await ask('放棄還沒存檔的修改？', '還原後，目前還沒存檔的修改會消失。',
+      [CANCEL, { label: '放棄並還原', value: true, primary: true }])) return;
+    const { project, hash } = await restore(id, pick.name);
+    adopt(id, project, hash);
+    toast('已還原');
+  } catch (e) { toast(messageOf(e)); }
+}
+
+async function restore(id: string, name: string) {
+  try { return await api.restore(id, name, state.hash, false); }
+  catch (e) {
+    if (codeOf(e) === 'game-running' && await ask('遊戲正在執行', '如果遊戲裡正開著這個專案，還原的內容可能會被蓋掉。',
+      [CANCEL, { label: '仍要還原', value: true, primary: true }])) return api.restore(id, name, state.hash, true);
+    throw e;
+  }
+}

@@ -1,0 +1,88 @@
+// core.js 的型別。規則本身沿用原版，不在這裡重寫。
+export interface FxUnit { tool: string; params: Record<string, number> }
+
+export interface Line {
+  id: string;
+  start_ms: number;
+  end_ms: number;
+  character: string;
+  text: string;
+  draft?: boolean;
+  emotion?: string;
+  kind?: string;
+  chorus?: boolean;
+  roomUnder?: unknown;
+  fade_in_ms?: number;
+  fade_out_ms?: number;
+  fx?: FxUnit[];
+}
+
+export interface Character { id: string; name: string; color: string; portrait?: string }
+export interface Cue { start_ms: number; end_ms: number; text: string; character?: string }
+export type Translations = Record<string, Record<string, { text: string; src: string }>>;
+
+export interface Project {
+  id: string;
+  title: string;
+  language: string;
+  languagePicked?: boolean;
+  ageRating?: string;
+  description?: string;
+  credits?: string;
+  thumbnailMs?: number;
+  characters: Character[];
+  lines: Line[];
+  tags?: string[];
+  customTags?: string[];
+  roomFollow?: unknown;
+  translations?: Translations;
+  // 以下只讀，存檔時伺服器以硬碟上的為準
+  readonly durationMs: number;
+  readonly video: string;
+  readonly vocals?: string;
+  readonly backing?: string;
+  readonly subtitles?: Cue[];
+  readonly workshopId?: string;
+  readonly editedAt?: number;
+}
+
+export type EditableKey = 'title' | 'language' | 'languagePicked' | 'ageRating' | 'description' | 'credits' | 'thumbnailMs'
+  | 'characters' | 'lines' | 'tags' | 'customTags' | 'roomFollow' | 'translations';
+
+export interface Finding { level: 'fail' | 'warn'; text: string; ids?: string[]; tab?: 'lines' | 'cast' | 'info' }
+export type CsvResult =
+  | { error: string }
+  | { error?: undefined; original: number; translated: Record<string, number>; unknown: number };
+
+export const LIMITS: Readonly<Record<'title' | 'description' | 'characterName' | 'lineText' | 'characters' | 'lines' | 'tags'
+  | 'customTags' | 'fx' | 'minLineMs' | 'shortLineMs', number>>;
+export const CAST_COLORS: readonly string[];
+export const TAGS: Readonly<Record<string, string>>;
+export const FX: Readonly<Record<string, { name: string; params: string[] }>>;
+export const FX_PARAMS: Readonly<Record<string, string>>;
+export const FX_DEFAULTS: Readonly<Record<string, number>>;
+export const EDITABLE: readonly EditableKey[];
+
+export function newFx(tool: string): FxUnit;
+export function uid(): string;
+export function clamp(v: number, lo: number, hi: number): number;
+export function sortLines<T extends { start_ms: number; end_ms: number }>(lines: readonly T[]): T[];
+export function fmt(ms: number): string;
+export function parseTime(text: string): number | null;
+export function check(p: Project): Finding[];
+export function newLine(p: Project, startMs: number, character?: string): Line;
+export function copyToCharacters(p: Project, ids: string[], characterIds: string[]): string[];
+export function copyDown(p: Project, ids: string[]): { ids: string[]; made: string[] };
+export function moveLanes(p: Project, ids: string[], dir: -1 | 1): boolean;
+export function duplicateLines(p: Project, ids: string[], atMs: number): string[];
+export function shiftLines(p: Project, ids: string[], deltaMs: number): number;
+export function splitLine(p: Project, id: string, atMs: number): string | null;
+export function mergeLines(p: Project, ids: string[]): string[] | 'long' | null;
+export function replaceText(p: Project, ids: string[] | null, find: string, to: string): number;
+export function isEventCue(text: string): boolean;
+export function linesFromCues(p: Project, cues: readonly Cue[], character: string, options?: { skipEvents?: boolean }): Line[];
+export function toSrt(p: Project): string;
+export function parseSrt(text: string, characters?: readonly Character[]): Cue[];
+export function cleanTag(raw: string): string | null;
+export function toCsv(p: Project, options?: { grouped?: boolean }): string;
+export function applyCsv(p: Project, text: string): CsvResult;
