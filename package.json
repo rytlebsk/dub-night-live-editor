@@ -7,7 +7,7 @@
     "dev": "vite",
     "backend": "node dev/backend.mjs",
     "build:ui": "vue-tsc --noEmit && vite build",
-    "build": "tauri build --no-bundle -- -j 8",
+    "build": "node dev/build.mjs",
     "release": "npm run build && node dev/release.mjs",
     "test": "node --test test/core.test.js test/server.test.js && cargo test --manifest-path src-tauri/Cargo.toml -j 8",
     "test:ui": "npm run build:ui && node test/run-ui.mjs",

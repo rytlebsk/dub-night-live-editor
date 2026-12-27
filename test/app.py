@@ -69,6 +69,8 @@ state = "document.getElementById('save-state').textContent"
 # 一支大影片，確認「只給一段」的分段讀取接得起來
 big = projects / 'big-video'
 shutil.copytree(projects / ID, big)
+meta = big / 'project.json'  # 換個標題，免得和測試專案認錯
+meta.write_text(meta.read_text('utf8').replace('測試專案', '大影片'), 'utf8')
 subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=40,noise=alls=60:allf=t', '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8', '-threads', '6', '-b:v', '12M', str(big / 'video.webm')], check=True)
 
 port = free()
