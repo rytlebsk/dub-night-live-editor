@@ -235,6 +235,74 @@ test('縮放：滑桿、Ctrl+滾輪、顯示全長；波形有畫出來', async 
   await page.locator('#zoom').fill('100'); await until(async () => Math.round((await box('l1')).width), 720);
 });
 
+// 時間軸目前的樣子。t0 是左緣的時間（秒），由台詞位置換算；wave 是波形起點和名稱欄右緣的差
+const timeline = () => page.evaluate(() => {
+  const el = document.getElementById('tl'), l1 = document.querySelector('.blk[data-id="l1"]'), r = el.getBoundingClientRect(), b = l1.getBoundingClientRect();
+  const head = document.querySelector('.lane.top .hd').getBoundingClientRect(), cv = document.querySelector('.lane.top canvas').getBoundingClientRect();
+  const scale = b.width / 1.8, state = document.getElementById('save-state').textContent;
+  return { outer: el.clientWidth, inner: document.getElementById('tl-in').offsetWidth, scale, zoom: Number(document.getElementById('zoom').value), left: el.scrollLeft, max: el.scrollWidth - el.clientWidth,
+    t0: 1.2 - (b.left - head.right) / scale, wave: cv.left - head.right, waveWidth: cv.width - (r.left + el.clientWidth - head.right), state, undo: !document.getElementById('undo').disabled };
+});
+const resize = async (width, height = 900) => { await page.setViewportSize({ width, height }); await until(async () => (await timeline()).outer, (w) => Math.abs(w - width) < 20); await page.waitForTimeout(150); return timeline(); };
+const untouched = (t) => {
+  assert.equal(t.state, '已存檔'); assert.equal(t.undo, false);
+  assert.ok(Math.abs(t.wave) < 1 && Math.abs(t.waveWidth) < 1, `波形 ${t.wave} ${t.waveWidth}`);
+  assert.ok(Math.abs(t.t0 - t.left / t.scale) < 0.05, `台詞 ${t.t0}，捲動 ${t.left / t.scale}`);
+  assert.ok(t.left <= t.max + 1);
+};
+test('改變視窗寬度：顯示全長時一直剛好占滿', async () => {
+  await page.setViewportSize({ width: 1280, height: 900 }); await open(); await page.waitForTimeout(600);
+  const saved = await disk();
+  for (const width of [1280, 1920, 1280, 2560, 1000, 700, 1280]) {
+    const t = await resize(width);
+    assert.ok(Math.abs(t.inner - t.outer) <= 1, `${width}：外框 ${t.outer}，內容 ${t.inner}`);
+    assert.equal(t.zoom, 0); assert.equal(t.left, 0); untouched(t);
+  }
+  assert.deepEqual(await disk(), saved);
+});
+test('改變視窗寬度：已放大時保持比例，太小才提高到占滿', async () => {
+  await page.setViewportSize({ width: 1280, height: 900 }); await open(); await page.waitForTimeout(600);
+  await page.locator('#zoom').fill('10'); await page.waitForTimeout(100);
+  await page.locator('#tl').evaluate((el) => { el.scrollLeft = 200; }); await page.waitForTimeout(100);
+  const a = await timeline(), wide = await resize(2560);
+  assert.ok(a.inner > a.outer && a.left === 200);
+  assert.ok(Math.abs(wide.inner - wide.outer) <= 1, `外框 ${wide.outer}，內容 ${wide.inner}`);
+  assert.equal(wide.zoom, 0); assert.equal(wide.left, 0); untouched(wide);
+
+  await resize(1280); await page.locator('#zoom').fill('70'); await page.waitForTimeout(100);
+  await page.locator('#tl').evaluate((el) => { el.scrollLeft = 1500; }); await page.waitForTimeout(100);
+  const b = await timeline();
+  for (const width of [1920, 1000, 1280]) {
+    const t = await resize(width);
+    assert.ok(Math.abs(t.scale - b.scale) < 0.01, `比例 ${b.scale} → ${t.scale}`);
+    assert.ok(Math.abs(t.t0 - b.t0) < 0.02, `左緣 ${b.t0} → ${t.t0}`);
+    assert.ok(width > 1280 ? t.zoom < b.zoom : width < 1280 ? t.zoom > b.zoom : t.zoom === b.zoom, `滑桿 ${b.zoom} → ${t.zoom}`);
+    untouched(t);
+  }
+});
+test('時間軸暫時沒有寬度（縮到最小）時，恢復後維持原本的狀態', async () => {
+  await page.setViewportSize({ width: 1280, height: 900 }); await open(); await page.waitForTimeout(600);
+  const hide = async (width) => {
+    await page.locator('.timeline').evaluate((el) => { el.style.display = 'none'; }); await page.waitForTimeout(100);
+    await page.setViewportSize({ width, height: 900 }); await page.waitForTimeout(100);
+    await page.locator('.timeline').evaluate((el) => { el.style.display = ''; }); await page.waitForTimeout(200);
+    return timeline();
+  };
+  const full = await hide(1920);
+  assert.ok(Math.abs(full.inner - full.outer) <= 1); assert.equal(full.zoom, 0); untouched(full);
+  await page.locator('#zoom').fill('70'); await page.waitForTimeout(100);
+  await page.locator('#tl').evaluate((el) => { el.scrollLeft = 1500; }); await page.waitForTimeout(100);
+  const b = await timeline(), t = await hide(1920);
+  assert.ok(Math.abs(t.scale - b.scale) < 0.01 && Math.abs(t.t0 - b.t0) < 0.02 && t.zoom === b.zoom, JSON.stringify([b, t])); untouched(t);
+});
+test('很短的片段：寬視窗裡的時間軸仍占滿，縮放滑桿不會讓它變窄', async () => {
+  const p = await disk(); p.durationMs = 4000; p.lines = p.lines.filter((l) => l.end_ms <= 4000);
+  await fs.writeFile(projectFile('demo'), JSON.stringify(p, null, 2));
+  await page.setViewportSize({ width: 1280, height: 900 }); await open(); await page.waitForTimeout(600);
+  await page.locator('#zoom').fill('100'); await resize(2560); await page.locator('#zoom').fill('50'); await page.waitForTimeout(100);
+  const t = await timeline(); assert.ok(Math.abs(t.inner - t.outer) <= 1, `外框 ${t.outer}，內容 ${t.inner}`); untouched(t);
+});
+
 /* ---------- 清單與檢視欄 ---------- */
 test('清單打字：游標不跳、Enter 與方向鍵換列、打字併成一步復原', async () => {
   await open(); const input = row('l1').locator('input'); await input.click(); await input.press('Home');

@@ -5,12 +5,12 @@ import { sortLines } from '../../core/core.js';
 import { project } from '../../state/editor';
 import { addLine, split } from '../../state/lines';
 import { playing, positionMs } from '../../state/playback';
-import { ROW, box, fit, headWidth, innerWidth, measure, placeOf, scale, scrollLeft, snap, viewWidth, xOf, zoom, zoomTo, zoomToSlider } from '../../state/timeline';
+import { ROW, box, fit, headWidth, innerWidth, placeOf, resized, scale, scrollLeft, snap, viewWidth, xOf, zoom, zoomTo, zoomToSlider } from '../../state/timeline';
 import TimelineLane from './TimelineLane.vue';
 import WaveformCanvas from './WaveformCanvas.vue';
 
 const el = useTemplateRef('el');
-const resize = new ResizeObserver(measure);
+const resize = new ResizeObserver(() => void resized());
 onMounted(() => { box.value = el.value; resize.observe(el.value!); });
 onBeforeUnmount(() => { resize.disconnect(); box.value = null; });
 

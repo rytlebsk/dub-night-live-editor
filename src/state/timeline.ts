@@ -27,28 +27,46 @@ export function msAt(clientX: number) {
   return core.clamp((clientX - el.getBoundingClientRect().left + el.scrollLeft - headWidth.value) / scale.value * 1000, 0, project.value.durationMs);
 }
 const fitScale = () => Math.max(2, (viewWidth.value - 16) / (project.value.durationMs / 1000));
+// 很短的片段在寬視窗裡，剛好占滿的比例可能比 MAX_SCALE 還大
+const maxScale = () => Math.max(MAX_SCALE, fitScale());
+function setScale(next: number) {
+  const min = fitScale(), max = maxScale();
+  scale.value = core.clamp(next, min, max);
+  zoom.value = scale.value > min ? Math.log(scale.value / min) / Math.log(max / min) * 100 : 0;
+}
 
-export function measure() {
+function measure() {
   headWidth.value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--head'));
   viewWidth.value = (box.value?.clientWidth ?? 0) - headWidth.value;
 }
 
-export function fit() { measure(); scale.value = fitScale(); zoom.value = 0; }
+export function fit() { measure(); setScale(0); }
+
+// 外框寬度改變：顯示全長時繼續占滿，已放大時保持比例和左緣的時間點，但至少要占滿
+export async function resized() {
+  const el = box.value;
+  if (!el || el.clientWidth <= headWidth.value) return; // 縮到最小時沒有寬度，等恢復再算
+  const full = zoom.value === 0, left = scrollLeft.value / scale.value;
+  measure();
+  setScale(full ? 0 : scale.value);
+  await nextTick();
+  el.scrollLeft = left * scale.value;
+  scrollLeft.value = el.scrollLeft;
+}
 
 // 以滑鼠位置（沒有就用播放點）為中心縮放
 export async function zoomTo(next: number, clientX?: number) {
-  const el = box.value!, min = fitScale();
+  const el = box.value!;
   const t = clientX === undefined ? nowMs() : msAt(clientX);
   const headX = xOf(t) - headWidth.value - el.scrollLeft;
   const at = clientX !== undefined ? clientX - el.getBoundingClientRect().left - headWidth.value
     : headX >= 0 && headX <= viewWidth.value ? headX : viewWidth.value / 2;
-  scale.value = core.clamp(next, min, MAX_SCALE);
-  zoom.value = Math.log(scale.value / min) / Math.log(MAX_SCALE / min) * 100;
+  setScale(next);
   await nextTick(); // 內容先變寬，才捲得過去
   el.scrollLeft = t / 1000 * scale.value - at;
   scrollLeft.value = el.scrollLeft;
 }
-export const zoomToSlider = (value: number) => { const min = fitScale(); return zoomTo(min * (MAX_SCALE / min) ** (value / 100)); };
+export const zoomToSlider = (value: number) => { const min = fitScale(); return zoomTo(min * (maxScale() / min) ** (value / 100)); };
 
 // 把台詞捲進看得到的範圍
 export async function reveal(id: string | undefined) {
