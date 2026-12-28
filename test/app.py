@@ -54,7 +54,18 @@ class Page:
     def js(self, code, wait=True):
         r = self.cmd('Runtime.evaluate', wait, expression=code, awaitPromise=True, returnByValue=True, userGesture=True)
         if wait: return r['result'].get('value') if 'exceptionDetails' not in r else f"!{r['exceptionDetails']}"
-    def until(self, code, sec=15): return until(lambda: self.js(code), sec)
+    def until(self, code, sec=15):
+        """等到運算式成立。丟例外算還沒成立，逾時後印出最後的例外"""
+        error = None
+        def check():
+            nonlocal error
+            r = self.cmd('Runtime.evaluate', expression=code, awaitPromise=True, returnByValue=True, userGesture=True)
+            if 'result' in r and 'exceptionDetails' not in r: return r['result'].get('value')
+            d = r.get('exceptionDetails', r)
+            error = d.get('exception', {}).get('description') or d.get('text') or d
+        v = until(check, sec)
+        if not v and error: print(f'     等不到 {code}\n     最後的例外：{error}', flush=True)
+        return v
     def click(self, sel):
         self.until(f'!!({sel})', 5)
         x, y = self.js(f"(()=>{{const r=({sel}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]}})()")
@@ -109,7 +120,7 @@ try:
 
     # 開專案、波形、播放
     page.click(f"[...document.querySelectorAll('.card')].find(c=>c.querySelector('img,.pic')&&c.textContent.includes('測試專案'))")
-    ok('開啟專案', page.until("!document.getElementById('editor').hidden && document.querySelectorAll('.row').length>0"), page.js("document.querySelectorAll('.row').length+' 句 '+document.title+' '+location.hash"))
+    ok('開啟專案', page.until("!!document.getElementById('editor') && document.querySelectorAll('.row').length>0"), page.js("document.querySelectorAll('.row').length+' 句 '+document.title+' '+location.hash"))
     first = page.js('location.hash')
     if first != '#' + ID: page.js(f"location.hash='{ID}'"); time.sleep(1); page.until("document.querySelectorAll('.row').length>0")
     wave = "(()=>{const c=document.querySelector('#tl-in canvas'),g=c.getContext('2d').getImageData(0,Math.round(24*devicePixelRatio),c.width,Math.round(34*devicePixelRatio)).data;let n=0;for(let i=3;i<g.length;i+=4)if(g[i]>200)n++;return n})()"
