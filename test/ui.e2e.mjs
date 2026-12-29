@@ -597,6 +597,18 @@ test('版面：落點提示、Esc 取消、拖曳中快捷鍵和打字不作用�
   await panel('side').locator('.dock-title').click(); await carry('side', 'side', 0.5, 0.5); await carry('side', 'inspector', 0.02, 0.5); assert.equal((await layout()).tree, null); // 沒有改變位置
   const b = mid(await bar(0).boundingBox()); await drag(b, { x: b.x, y: b.y - 80 }, { during: async () => { close((await rects()).timeline.height, before.timeline.height + 80); await key('Escape'); } }); assert.deepEqual(await rects(), before); assert.equal((await layout()).tree, null);
 });
+test('版面：拖到視窗邊緣占滿那一側，提示就是落點；只靠拖曳能排回預設', async () => {
+  await open(); await page.waitForTimeout(400); const before = await rects(), dock = await page.locator('#dock').boundingBox();
+  const edge = async (id, fx, fy, text) => carryTo(id, { x: dock.x + (fx === 0 ? 8 : fx === 1 ? dock.width - 8 : dock.width * fx), y: dock.y + (fy === 0 ? 8 : fy === 1 ? dock.height - 8 : dock.height * fy) }, text);
+  const carryTo = async (id, to, text) => { let shown; await drag(at(await panel(id).locator('.dock-title').boundingBox(), 0.3, 0.5), to, { during: async () => { const tip = page.locator('.dock-drop'); if (!text) return assert.equal(await tip.count(), 0); assert.equal(await tip.textContent(), text); shown = await tip.boundingBox(); } }); if (text) { const r = (await rects())[id]; for (const k of ['x', 'y', 'width', 'height']) close(r[k], shown[k], 1); } };
+  const t = await panel('side').locator('.dock-title').boundingBox(); await drag(at(t, 0.3, 0.5), at(t, 0.6, 0.5)); assert.deepEqual(await rects(), before); // 沿著上緣的標題拖一小段不會改版面
+  await edge('timeline', 0.6, 1); assert.deepEqual(await rects(), before); assert.equal((await layout())?.tree ?? null, null); // 已經在下方
+  await edge('timeline', 1, 0.5, '放到整個右側'); let r = await rects(); close(r.timeline.height, dock.height); assert.ok(r.timeline.width < 700); await fills();
+  await edge('stage', 0.5, 1, '放到整個下方'); r = await rects(); close(r.stage.width, 1500); await edge('inspector', 0.7, 0, '放到整個上方'); await edge('side', 0, 0.5, '放到整個左側'); r = await rects(); close(r.side.height, dock.height); assert.equal(r.side.x, 0);
+  await showing('檢視欄', false); await edge('timeline', 0.1, 0, '放到整個上方'); close((await rects()).timeline.height, 360); await showing('檢視欄', true); assert.equal(Object.keys(await rects()).length, 4);
+  await edge('timeline', 0.5, 1, '放到整個下方'); await carry('side', 'stage', 0.95, 0.5); await carry('inspector', 'side', 0.95, 0.5); r = await rects(); await fills();
+  for (const k of ['x', 'y', 'width', 'height']) close(r.timeline[k], before.timeline[k]); assert.ok(r.stage.x === 0 && r.stage.x < r.side.x && r.side.x < r.inspector.x && r.stage.y === r.side.y && r.side.y === r.inspector.y);
+});
 test('版面：分隔線有最小尺寸、點兩下恢復、鍵盤調整不動播放點', async () => {
   await open(); const before = await rects(), b = mid(await bar(1).boundingBox());
   await drag(b, { x: 5, y: b.y }); close((await rects()).stage.width, 240); let c = mid(await bar(1).boundingBox()); await drag(c, { x: 1495, y: c.y }); assert.ok((await rects()).side.width >= 279 && (await rects()).inspector.width >= 219);

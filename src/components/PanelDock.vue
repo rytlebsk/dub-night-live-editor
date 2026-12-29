@@ -23,7 +23,7 @@ onBeforeUnmount(() => resize.disconnect());
 const css = (r: Rect): CSSProperties => ({ left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
 // 視窗很窄時是單欄版面，由 CSS 排，不套用也不改掉記住的版面
 const styleOf = (id: PanelId): CSSProperties | undefined => (narrow.value ? undefined : { ...css(rectOf(id)), visibility: hidden.value.has(id) ? 'hidden' : undefined });
-const textOf = (d: Drop) => (d.side === 'center' ? `和${PANEL_NAMES[d.target]}對調` : `放到${PANEL_NAMES[d.target]}的${SIDES[d.side]}`);
+const textOf = (d: Drop) => (!d.target ? `放到整個${SIDES[d.side]}` : d.side === 'center' ? `和${PANEL_NAMES[d.target]}對調` : `放到${PANEL_NAMES[d.target]}的${SIDES[d.side]}`);
 </script>
 
 <template>

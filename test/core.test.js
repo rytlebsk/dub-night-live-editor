@@ -294,6 +294,25 @@ test('移動面板：插到旁邊、對調、位置沒變就不動', () => {
   assert.equal(lay.dropAt(rects, -5, 10), null);
   assert.equal(lay.defaultRatio(WIDE.a, WIDE), WIDE.a.ratio); assert.equal(lay.defaultRatio(left, WIDE), 0.5);
 });
+test('拖到邊緣占滿那一側；任意版面都能只靠拖曳排回預設', () => {
+  const shape = (t) => (typeof t === 'string' ? t : [t.dir, shape(t.a), shape(t.b)]), EDGES = ['left', 'right', 'top', 'bottom'], all = (t) => (typeof t === 'string' ? [t] : [...all(t.a), ...all(t.b)]);
+  for (const [x, y, want] of [[5, 400, 'left'], [1490, 400, 'right'], [700, 23, 'top'], [700, 840, 'bottom'], [3, 10, 'left'], [10, 3, 'top'], [24, 400, null], [700, 825, null], [-1, 400, null], [700, 851, null]]) assert.equal(lay.edgeAt(AREA, x, y), want, `${x},${y}`);
+  assert.equal(lay.moveToEdge(WIDE, 'timeline', 'bottom', WIDE), WIDE); assert.notEqual(lay.moveToEdge(WIDE, 'inspector', 'right', WIDE), WIDE); // 檢視欄右邊下方還有時間軸
+  assert.equal(lay.moveToEdge(WIDE, 'inspector', 'right', WIDE, new Set(['timeline'])), WIDE); // 只看得到上排時已經占滿右側
+  const MEDIUM = lay.defaultTree(900, 850, 900); let tree = WIDE, seed = 11; const random = (n) => (seed = seed * 16807 % 2147483647) % n;
+  for (let i = 0; i < 400; i++) {
+    const id = lay.PANELS[random(4)], edge = EDGES[random(4)], hidden = new Set(lay.PANELS.filter((p) => p !== id && random(4) === 0)), next = lay.moveToEdge(tree, id, edge, WIDE, hidden);
+    assert.deepEqual(all(next).sort(), [...lay.PANELS].sort()); assert.ok(lay.parseLayout({ tree: next, hidden: [] }).tree); // 藏起來的面板也還在
+    const r = lay.arrange(next, AREA, hidden).rects[id], row = edge === 'left' || edge === 'right';
+    assert.equal(row ? r.h : r.w, row ? AREA.h : AREA.w); assert.equal({ left: r.x, top: r.y, right: AREA.w - r.x - r.w, bottom: AREA.h - r.y - r.h }[edge], 0);
+    assert.equal(lay.moveToEdge(next, id, edge, WIDE, hidden), next); // 再拖一次不變
+    if (next !== tree && id === 'timeline' && !row && hidden.size === 0) near(r.h, 360);
+    let back = lay.moveToEdge(next, 'timeline', 'bottom', WIDE), narrow = back;
+    back = lay.movePanel(lay.movePanel(back, 'side', 'stage', 'right'), 'inspector', 'side', 'right'); assert.deepEqual(shape(back), shape(WIDE));
+    narrow = lay.movePanel(lay.movePanel(narrow, 'side', 'stage', 'right'), 'inspector', 'stage', 'bottom'); assert.deepEqual(shape(narrow), shape(MEDIUM));
+    tree = lay.movePanel(next, lay.PANELS[random(4)], lay.PANELS[random(4)], [...EDGES, 'center'][random(5)]);
+  }
+});
 test('不合法的版面改用預設', () => {
   const none = { tree: null, hidden: [] }, good = JSON.parse(JSON.stringify(WIDE)), change = (fn) => { const t = structuredClone(good); fn(t); return { tree: t, hidden: [] }; };
   assert.deepEqual(lay.parseLayout({ tree: good, hidden: ['side'] }), { tree: good, hidden: ['side'] }); assert.deepEqual(lay.parseLayout({ tree: null, hidden: ['side'] }), { tree: null, hidden: ['side'] });

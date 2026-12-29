@@ -1,8 +1,9 @@
 import { onBeforeUnmount, ref, shallowRef } from 'vue';
-import { arrange, dropAt, movePanel, setRatio, type Bar, type PanelId, type Rect, type Side, type Tree } from '../lib/layout';
-import { area, arranging, hidden, placed, resetRatio, setTree, tree, trial } from '../state/panels';
+import { arrange, dropAt, edgeAt, movePanel, moveToEdge, setRatio, type Bar, type PanelId, type Rect, type Side, type Tree } from '../lib/layout';
+import { area, arranging, hidden, placed, resetRatio, setTree, standard, tree, trial } from '../state/panels';
 
-export interface Drop { target: PanelId; side: Side; next: Tree; rect: Rect }
+// target 是 null 表示占滿整個區域的那一側
+export interface Drop { target: PanelId | null; side: Side; next: Tree; rect: Rect }
 
 // 拖分隔線改大小、拖標題移動面板。放開才寫進設定，Esc 取消。
 export function usePanelDrag(origin: () => { left: number; top: number }) {
@@ -53,10 +54,16 @@ export function usePanelDrag(origin: () => { left: number; top: number }) {
   function dragPanel(e: PointerEvent, id: PanelId) {
     if (e.button !== 0) return;
     const { left, top } = origin();
+    // 上排面板的標題本來就在邊緣裡。還在自己的面板上、也沒離開過那個邊緣時不算，不然稍微動一下就會改掉版面
+    let from = edgeAt(area.value, e.clientX - left, e.clientY - top);
     track(e, (ev) => {
       if (!moving.value && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 4) return;
       moving.value = id; arranging.value = true;
-      const at = dropAt(placed.value.rects, ev.clientX - left, ev.clientY - top), next = at && movePanel(tree.value, id, at.target, at.side);
+      const x = ev.clientX - left, y = ev.clientY - top, edge = edgeAt(area.value, x, y);
+      const over = dropAt(placed.value.rects, x, y);
+      if (edge !== from || over?.target !== id) from = null;
+      const whole = from ? null : edge, at = whole ? { target: null, side: whole } : over;
+      const next = whole ? moveToEdge(tree.value, id, whole, standard.value, hidden.value) : over && movePanel(tree.value, id, over.target, over.side);
       drop.value = at && next && next !== tree.value ? { ...at, next, rect: arrange(next, area.value, hidden.value).rects[id]! } : null;
     }, (cancelled) => { if (drop.value && !cancelled) setTree(drop.value.next); });
   }

@@ -11,7 +11,9 @@ export interface Rect { x: number; y: number; w: number; h: number }
 export interface Bar { path: string; dir: Dir; rect: Rect; start: number; size: number; at: number; min: number; max: number } // path 例如 'ba'：根的 b 的 a
 export type Side = 'left' | 'right' | 'top' | 'bottom' | 'center';
 
-export const GAP = 5;
+export type Edge = Exclude<Side, 'center'>;
+
+export const GAP = 5, EDGE = 24;
 const MIN: Record<PanelId, { w: number; h: number }> = {
   stage: { w: 240, h: 160 }, side: { w: 280, h: 140 }, inspector: { w: 220, h: 120 }, timeline: { w: 260, h: 180 },
 };
@@ -115,6 +117,37 @@ export function movePanel(tree: Tree, id: PanelId, target: PanelId, side: Side):
   };
   const next = move(tree)!;
   return sameShape(next, tree) ? tree : next;
+}
+
+// 占滿整個一側時的大小。時間軸在上下側用預設版面的高度，其他的照各面板平常需要的大小
+const SHARE: Record<PanelId, Record<Dir, number>> = {
+  stage: { row: 0.36, col: 0.5 }, side: { row: 0.36, col: 0.4 }, inspector: { row: 0.22, col: 0.35 }, timeline: { row: 0.36, col: 0.4 },
+};
+// 看得到的面板裡，id 是不是已經占滿那一側
+function spans(t: Tree, id: PanelId, edge: Edge, hidden: ReadonlySet<PanelId>): boolean {
+  if (isPanel(t)) return t === id;
+  if (!shown(t.a, hidden)) return spans(t.b, id, edge, hidden);
+  if (!shown(t.b, hidden)) return spans(t.a, id, edge, hidden);
+  if ((t.dir === 'row') !== (edge === 'left' || edge === 'right')) return false;
+  return spans(edge === 'left' || edge === 'top' ? t.a : t.b, id, edge, hidden);
+}
+// 把面板移到整個區域的一側。已經在那一側時回傳原本的樹。
+export function moveToEdge(tree: Tree, id: PanelId, edge: Edge, standard: Tree, hidden: ReadonlySet<PanelId> = NONE): Tree {
+  if (spans(tree, id, edge, hidden)) return tree;
+  const drop = (t: Tree): Tree | null => {
+    if (isPanel(t)) return t === id ? null : t;
+    const a = drop(t.a), b = drop(t.b);
+    return a && b ? { ...t, a, b } : a ?? b;
+  };
+  const rest = drop(tree)!, dir: Dir = edge === 'left' || edge === 'right' ? 'row' : 'col', first = edge === 'left' || edge === 'top';
+  const share = id === 'timeline' && dir === 'col' && !isPanel(standard) ? 1 - standard.ratio : SHARE[id][dir];
+  return { dir, ratio: first ? share : 1 - share, a: first ? id : rest, b: first ? rest : id };
+}
+// 滑鼠在整個區域的哪一個邊緣；角落算比較近的那一邊
+export function edgeAt(area: Rect, x: number, y: number): Edge | null {
+  const to: Record<Edge, number> = { left: x - area.x, right: area.x + area.w - x, top: y - area.y, bottom: area.y + area.h - y };
+  const edge = (Object.keys(to) as Edge[]).reduce((m, k) => (to[k] < to[m] ? k : m));
+  return to[edge] >= 0 && to[edge] < EDGE ? edge : null;
 }
 
 // 滑鼠在哪個面板的哪一側；中間一半的範圍是對調
