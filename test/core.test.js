@@ -21,6 +21,21 @@ test('整組平移撞到頭尾時保持間距', () => {
   assert.equal(core.shiftLines(p, ['x', 'y'], 99999), 7500);
 });
 
+test('一起移動同一端：碰到最短長度或頭尾整組停住，往回能恢復', () => {
+  const lines = () => [line('x', 500, 1000), line('y', 2000, 3000, 'b'), line('z', 4000, 4300)];
+  const p = project(lines()), spans = () => p.lines.map((l) => [l.start_ms, l.end_ms]);
+  assert.equal(core.trimLines(p, ['x', 'y'], 'end_ms', -9999), -400); // x 剩 100 毫秒
+  assert.deepEqual(spans(), [[500, 600], [2000, 2600], [4000, 4300]]);
+  assert.equal(core.trimLines(p, ['x', 'y'], 'end_ms', 400), 400);
+  assert.deepEqual(spans(), lines().map((l) => [l.start_ms, l.end_ms]));
+  assert.equal(core.trimLines(p, ['x', 'y'], 'start_ms', -9999), -500);
+  assert.equal(core.trimLines(p, ['x', 'y'], 'start_ms', 9999), 900);
+  assert.equal(core.trimLines(p, ['x', 'y', 'z'], 'end_ms', 99999), 5700); // z 先到片尾
+  assert.equal(core.trimLines(p, [], 'end_ms', 10), 0);
+  const tiny = project([line('t', 100, 150), line('u', 1000, 2000)]); // 原本就短於下限的句子不會被改長
+  assert.equal(core.trimLines(tiny, ['t', 'u'], 'start_ms', 10), 0); assert.equal(core.trimLines(tiny, ['t', 'u'], 'end_ms', 10), 10);
+});
+
 test('合唱複製：帶特效與翻譯，不重複建立', () => {
   const p = project([{ ...line('x', 0, 1000), fx: [core.newFx('echo')] }]);
   p.translations = { en: { x: { text: 'hi', src: 'x' } } };

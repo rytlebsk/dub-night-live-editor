@@ -246,6 +246,22 @@ export function shiftLines(p, ids, deltaMs) {
   return d;
 }
 
+// 一起移動同一端時可以動的範圍：任何一句碰到最短長度或片段頭尾，整組就停。
+export function trimRange(set, edge, durationMs) {
+  const spare = Math.max(0, Math.min(...set.map((l) => l.end_ms - l.start_ms - LIMITS.minLineMs)));
+  return edge === 'start_ms' ? [-Math.min(...set.map((l) => l.start_ms)), spare]
+    : [-spare, Math.max(0, durationMs - Math.max(...set.map((l) => l.end_ms)))];
+}
+
+// 選取的台詞同一端一起提早或延後。回傳實際移動的毫秒數。
+export function trimLines(p, ids, edge, deltaMs) {
+  const set = p.lines.filter((l) => ids.includes(l.id));
+  if (!set.length) return 0;
+  const d = Math.round(clamp(deltaMs, ...trimRange(set, edge, p.durationMs)));
+  for (const l of set) l[edge] += d;
+  return d;
+}
+
 export function splitLine(p, id, atMs) {
   const l = p.lines.find((x) => x.id === id);
   const at = Math.round(atMs);

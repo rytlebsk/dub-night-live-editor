@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import type { Line } from '../../core/core.js';
 import { project, selected } from '../../state/editor';
-import { assign, chorus, copyDown, duplicate, editSelected, merge, playSelection, removeLines } from '../../state/lines';
+import { assign, chorus, copyDown, duplicate, editSelected, merge, playSelection, removeLines, shift, trim } from '../../state/lines';
 import FadeField from './FadeField.vue';
 import FlagField from './FlagField.vue';
 import FxEditor from './FxEditor.vue';
@@ -46,7 +46,11 @@ const setChorus = (l: Line, on: boolean) => { if (on) { l.chorus = true; delete 
         <option v-for="c in project.characters" :key="c.id" :value="c.id">{{ c.name }}</option>
       </select></label>
       <LineFields v-if="one" :line="one" />
-      <ShiftField v-else />
+      <template v-else>
+        <ShiftField label="整組平移（毫秒）" :act="shift" />
+        <ShiftField label="開頭（毫秒）" name="開頭" :act="(ms) => trim('start_ms', ms)" />
+        <ShiftField label="結尾（毫秒）" name="結尾" :act="(ms) => trim('end_ms', ms)" />
+      </template>
       <label class="field"><span>情緒提示</span><input type="text" maxlength="60" :value="emotion ?? ''" :placeholder="emotion === undefined ? '（各句不同）' : '例如：生氣、小聲'" @input="setEmotion"></label>
       <FlagField label="草稿" :test="(l) => l.draft === true" :set="setDraft" />
       <FlagField label="擬音，不是對白" :test="(l) => l.kind === 'sfx'" :set="setSfx" />

@@ -167,8 +167,8 @@ test('[ ] 對齊播放點、Alt+方向鍵平移、數字鍵指定角色', async 
   const before = await time('l1'); await key('Alt+ArrowRight'); await key('Alt+ArrowRight'); await key('Alt+ArrowLeft');
   assert.notEqual(await time('l1'), before); await key('Control+z'); await until(() => time('l1'), before); // 連按併成一步
   await key('3'); await until(() => laneOf('l1'), 'c3');
-  await key('Control+a'); assert.equal((await on()).length, 11); await key('['); await toast('請先選取一句台詞');
-  await key('Escape'); assert.equal((await on()).length, 0);
+  await key('Control+a'); assert.equal((await on()).length, 11);
+  await key('Escape'); assert.equal((await on()).length, 0); await key('['); await toast('請先選取台詞');
 });
 test('Ctrl+D 往下複製、Ctrl+Shift+D 再製、Ctrl+↑↓ 換角色', async () => {
   await open(); await row('l1').locator('.who').click();
@@ -215,6 +215,45 @@ test('拖兩端改長度，最短 0.1 秒', async () => {
   assert.match(await time('l1'), /^0:01\.200 – 0:03\.[1-9]/);
   await drag({ x: b.x + 3, y }, { x: b.x + 400, y }); const [s, e] = (await time('l1')).split(' – ').map((t) => Number(t.slice(2)));
   assert.equal(Math.round((e - s) * 1000), 100);
+});
+const pick = async (...ids) => { for (const [i, id] of ids.entries()) await row(id).locator('.who').click(i ? { modifiers: ['Control'] } : {}); };
+const span = async (id) => (await time(id)).split(' – ').map((t) => { const [m, s] = t.split(':'); return Math.round((m * 60 + Number(s)) * 1000); });
+test('多選拖兩端：一起移動、整組停住、往回恢復、一步復原', async () => {
+  await open(); await pick('l1', 'l2'); const ids = ['l1', 'l2', 'l3'], was = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await span(id)])));
+  const b = await box('l1'), y = mid(b).y, right = b.x + b.width - 3, scale = b.width / 1.8;
+  await page.keyboard.down('Alt'); await page.mouse.move(right, y); await page.mouse.down();
+  await page.mouse.move(right - scale, y, { steps: 5 });
+  for (const id of ['l1', 'l2']) { const [s, e] = await span(id); assert.equal(s, was[id][0]); assert.ok(Math.abs(e - was[id][1] + 1000) < 30, `${id} ${e}`); }
+  await page.mouse.move(right - 9 * scale, y, { steps: 5 });
+  const cut = Math.min(...['l1', 'l2'].map((id) => was[id][1] - was[id][0] - 100));
+  for (const id of ['l1', 'l2']) assert.deepEqual(await span(id), [was[id][0], was[id][1] - cut]);
+  await page.mouse.move(right, y, { steps: 5 }); for (const id of ids) assert.deepEqual(await span(id), was[id]);
+  await page.mouse.move(right + 20, y, { steps: 3 }); await page.mouse.up(); await page.keyboard.up('Alt');
+  assert.deepEqual(await on(), ['l1', 'l2']); assert.deepEqual(await span('l3'), was.l3);
+  const grown = (await span('l1'))[1] - was.l1[1]; assert.ok(grown > 0); assert.equal((await span('l2'))[1] - was.l2[1], grown);
+  await key('Control+z'); for (const id of ids) assert.deepEqual(await span(id), was[id]); assert.ok(await page.locator('#undo').isDisabled());
+  const l3 = await box('l3'); await drag({ x: l3.x + 3, y: mid(l3).y }, { x: l3.x + 20, y: mid(l3).y }, { key: 'Alt' }); // 沒選取的只改自己
+  assert.deepEqual([await span('l1'), await span('l2')], [was.l1, was.l2]); assert.ok((await span('l3'))[0] > was.l3[0]);
+});
+test('多選上下拖：保持相對位置，到邊界停住', async () => {
+  await open(); await pick('l1', 'l2'); assert.deepEqual([await laneOf('l1'), await laneOf('l2')], ['c1', 'c2']);
+  const b = await box('l1'), at = mid(b), l2 = mid(await box('l2')), bottom = await page.locator('.lane[data-char="c3"]').boundingBox();
+  await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.mouse.move(at.x + 6, l2.y, { steps: 4 });
+  assert.deepEqual([await laneOf('l1'), await laneOf('l2')], ['c2', 'c3']);
+  await page.mouse.move(at.x + 6, bottom.y + bottom.height + 20, { steps: 4 }); assert.deepEqual([await laneOf('l1'), await laneOf('l2')], ['c2', 'c3']);
+  await page.mouse.move(at.x + 6, (await page.locator('.lane.top').boundingBox()).y + 5, { steps: 4 }); assert.deepEqual([await laneOf('l1'), await laneOf('l2')], ['c1', 'c2']);
+  await page.mouse.move(at.x + 6, l2.y, { steps: 4 }); await page.mouse.up(); assert.deepEqual([await laneOf('l1'), await laneOf('l2')], ['c2', 'c3']);
+  await key('Control+z'); assert.deepEqual([await laneOf('l1'), await laneOf('l2')], ['c1', 'c2']); assert.ok(await page.locator('#undo').isDisabled());
+});
+test('多選：[ ] 各自對齊並略過太短的，檢視欄調整開頭結尾', async () => {
+  await open(); const [a, b] = [await span('l1'), await span('l2')];
+  await pick('l1', 'l2'); await seekTo(6000); await key('['); await toast('略過 1 句');
+  assert.deepEqual(await span('l1'), a); assert.ok(Math.abs((await span('l2'))[0] - 6000) < 60);
+  await key('Control+z'); await key(']'); const ends = [(await span('l1'))[1], (await span('l2'))[1]]; assert.equal(ends[0], ends[1]); assert.ok(Math.abs(ends[0] - 6000) < 60);
+  await key('Control+z'); const i = insp(page);
+  await i.getByLabel('開頭毫秒數').fill('50'); await i.getByRole('button', { name: '開頭延後' }).click(); await i.getByRole('button', { name: '結尾提早' }).click();
+  assert.deepEqual([await span('l1'), await span('l2')], [[a[0] + 50, a[1] - 100], [b[0] + 50, b[1] - 100]]);
+  await i.getByLabel('結尾毫秒數').fill('99999'); await i.getByRole('button', { name: '結尾提早' }).click(); assert.equal((await span('l1'))[1] - (await span('l1'))[0], 100);
 });
 test('點選、Ctrl 多選、Shift 範圍、點空白取消、點兩下新增', async () => {
   await open(); await blk('l1').click(); assert.deepEqual(await on(), ['l1']); assert.equal(await clock(), '0:01.200');

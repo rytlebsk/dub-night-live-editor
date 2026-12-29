@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { fmt, parseTime, type Line } from '../../core/core.js';
-import { setTime, type Edge } from '../../state/lines';
+import { fmt, parseTime, type Edge, type Line } from '../../core/core.js';
+import { setTime } from '../../state/lines';
 import { nowMs } from '../../state/playback';
 import { toast } from '../../state/toasts';
 

@@ -76,6 +76,9 @@ export function copyDown(p: Project, ids: string[]): { ids: string[]; made: stri
 export function moveLanes(p: Project, ids: string[], dir: -1 | 1): boolean;
 export function duplicateLines(p: Project, ids: string[], atMs: number): string[];
 export function shiftLines(p: Project, ids: string[], deltaMs: number): number;
+export type Edge = 'start_ms' | 'end_ms';
+export function trimRange(set: readonly { start_ms: number; end_ms: number }[], edge: Edge, durationMs: number): [number, number];
+export function trimLines(p: Project, ids: string[], edge: Edge, deltaMs: number): number;
 export function splitLine(p: Project, id: string, atMs: number): string | null;
 export function mergeLines(p: Project, ids: string[]): string[] | 'long' | null;
 export function replaceText(p: Project, ids: string[] | null, find: string, to: string): number;

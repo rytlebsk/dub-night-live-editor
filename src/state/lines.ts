@@ -1,6 +1,6 @@
 import { nextTick } from 'vue';
 import * as core from '../core/core.js';
-import type { Cue, Line } from '../core/core.js';
+import type { Cue, Edge, Line } from '../core/core.js';
 import ChorusDialog from '../components/dialogs/ChorusDialog.vue';
 import CuesDialog from '../components/dialogs/CuesDialog.vue';
 import ReplaceDialog from '../components/dialogs/ReplaceDialog.vue';
@@ -106,16 +106,26 @@ export function editSelected(change: (l: Line) => void, key: string | null = nul
   commit(key);
 }
 
-export type Edge = 'start_ms' | 'end_ms';
 export function setTime(l: Line, edge: Edge, ms: number) {
   if (edge === 'start_ms') l.start_ms = Math.round(core.clamp(ms, 0, l.end_ms - LIMITS.minLineMs));
   else l.end_ms = Math.round(core.clamp(ms, l.start_ms + LIMITS.minLineMs, project.value.durationMs));
   commit();
 }
 export function trimToPlayhead(edge: Edge) {
-  const [line, more] = selected.value;
-  if (!line || more) return toast('請先選取一句台詞');
-  setTime(line, edge, nowMs());
+  const [line, more] = selected.value, t = Math.round(nowMs());
+  if (!line) return toast('請先選取台詞');
+  if (!more) return setTime(line, edge, t);
+  // 多選時各自對齊；對齊後會太短的句子不動
+  const fits = selected.value.filter((l) => (edge === 'start_ms' ? l.end_ms - t : t - l.start_ms) >= LIMITS.minLineMs);
+  for (const l of fits) l[edge] = t;
+  commit();
+  const skipped = selected.value.length - fits.length;
+  if (skipped) toast(`略過 ${skipped} 句，對齊播放點後會太短`);
+}
+// 選取的台詞同一端一起提早或延後，規則和拖兩端相同
+export function trim(edge: Edge, ms: number, key: string | null = null) {
+  if (!state.sel.length) return toast('請先選取台詞');
+  if (core.trimLines(project.value, state.sel, edge, ms)) commit(key);
 }
 export function shift(ms: number, key: string | null = null) {
   if (core.shiftLines(project.value, state.sel, ms)) commit(key);
