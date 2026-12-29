@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as core from '../src/core/core.js';
 import * as keys from '../src/lib/keys.ts';
+import { stretch } from '../src/lib/stretch.ts';
 
 const line = (id, s, e, character = 'a', text = id) => ({ id, start_ms: s, end_ms: e, character, text, draft: false });
 const project = (lines = []) => ({
@@ -218,4 +219,38 @@ test('按鍵分配：改過的優先，被拿走的預設按鍵讓出來', () =>
   assert.deepEqual(keys.candidates('Ctrl+Alt+D', isDefault), ['Ctrl+Alt+D', 'Ctrl+D']);
   assert.deepEqual(keys.candidates('Alt+Shift+ArrowLeft', isDefault), ['Alt+Shift+ArrowLeft', 'Alt+ArrowLeft']);
   assert.deepEqual(keys.candidates('Shift+1', isDefault), ['Shift+1']);
+});
+
+/* ---------- 變速不變調 ---------- */
+const SR = 48000;
+const tone = (hz, sec) => Float32Array.from({ length: SR * sec }, (_, i) => 0.5 * Math.sin(2 * Math.PI * hz * i / SR));
+const pitch = (x) => { let n = 0; for (let i = SR / 2; i < x.length - SR / 2; i++) if (x[i - 1] < 0 && x[i] >= 0) n++; return n / (x.length / SR - 1); };
+
+test('變速：長度照速度，音高和音量不變', () => {
+  for (const rate of [0.5, 0.75]) for (const hz of [110, 220, 880]) {
+    const [out] = stretch([tone(hz, 4)], SR, rate);
+    assert.equal(out.length, Math.ceil(SR * 4 / rate));
+    assert.ok(Math.abs(pitch(out) - hz) < hz * 0.01, `${rate}× ${hz} Hz → ${pitch(out)}`);
+    for (let i = SR / 2; i < out.length - SR / 2; i += 960) { const top = Math.max(...out.subarray(i, i + 480)); assert.ok(top > 0.4 && top < 0.56, `${i}：${top}`); }
+  }
+});
+test('變速：聲音的位置誤差不超過 15 毫秒，頭尾都在', () => {
+  const clicks = new Float32Array(SR * 10); // 每秒一個短聲
+  for (let s = 0; s < 10; s++) for (let i = 0; i < 480; i++) clicks[s * SR + 2400 + i] = Math.sin(i * 0.2) * Math.exp(-i / 80);
+  for (const rate of [0.5, 0.75]) {
+    const [out] = stretch([clicks], SR, rate);
+    for (let s = 0; s < 10; s++) {
+      const want = Math.round((s * SR + 2400) / rate); let at = 0, top = 0;
+      for (let i = Math.max(0, want - 4800); i < want + 4800; i++) if (Math.abs(out[i] ?? 0) > top) { top = Math.abs(out[i]); at = i; }
+      assert.ok(top > 0.4 && Math.abs(at - want) < SR * 0.015, `${rate}× 第 ${s} 秒：差 ${(at - want) / SR * 1000} 毫秒`);
+    }
+  }
+});
+test('變速：人聲和伴奏用同一組位移，長度不同也可以', () => {
+  let seed = 1; const noise = (n) => Float32Array.from({ length: n }, () => { seed = seed * 16807 % 2147483647; return seed / 2147483647 - 0.5; });
+  const a = noise(SR * 2), b = noise(SR * 2 - 5000), sum = a.map((v, i) => v + (b[i] ?? 0));
+  const [x, y, z] = stretch([a, b, sum], SR, 0.75); // 位移相同時，分開處理再相加會等於先相加再處理
+  assert.equal(x.length, y.length);
+  for (let i = 0; i < z.length; i += 7) assert.ok(Math.abs(x[i] + y[i] - z[i]) < 1e-5);
+  assert.deepEqual(stretch([], SR, 0.5), []); assert.equal(stretch([new Float32Array(10)], SR, 0.5)[0].length, 20);
 });

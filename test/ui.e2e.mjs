@@ -129,6 +129,47 @@ test('播放選取的台詞與循環', async () => {
   await key(' '); await until(secs, (v) => v > 2.7 && v < 3); await until(secs, (v) => v < 1.6);
   await key(' ');
 });
+// 記下每次播放的聲音：從第幾秒開始、多長、播放速率，以及實際的音高
+const spy = () => page.addInitScript(() => {
+  window.__starts = [];
+  const { start } = AudioBufferSourceNode.prototype;
+  AudioBufferSourceNode.prototype.start = function (when, offset) {
+    window.__starts.push({ offset, duration: this.buffer.duration, speed: this.playbackRate.value, channels: this.buffer.numberOfChannels });
+    return start.call(this, when, offset);
+  };
+});
+const starts = () => page.evaluate(() => window.__starts.splice(0));
+test('變速：播放拉長後的聲音，選取範圍、循環、切換聲音的位置正確', async () => {
+  await spy(); await open(); await page.waitForTimeout(600);
+  await page.locator('#rate').selectOption('0.5'); await page.locator('#rate').evaluate((el) => el.blur());
+  await row('l2').locator('.who').click(); await key('Enter');
+  const [a, b] = await until(starts, (v) => v.length === 2); // 5.2 – 7.0 秒
+  for (const s of [a, b]) { assert.ok(Math.abs(s.offset - 10.4) < 0.001, `${s.offset}`); assert.equal(s.speed, 1); assert.ok(Math.abs(s.duration - 80) < 0.3, `${s.duration}`); }
+  await until(secs, (v) => v > 5.4 && v < 6); assert.equal(await page.locator('#video').evaluate((v) => v.playbackRate), 0.5);
+  await page.locator('#mix').selectOption('backing'); const [m, ...more] = await until(starts, (v) => v.length > 0); assert.equal(more.length, 0);
+  assert.ok(m.offset / 2 > 5.4 && m.offset / 2 < 7); await until(() => page.locator('#play').textContent(), '播放', 6000); assert.equal(await clock(), '0:07.000'); // 切換後仍停在選取範圍的結尾
+  await page.locator('#mix').evaluate((el) => el.blur()); await page.locator('#loop').check(); await page.locator('#loop').evaluate((el) => el.blur()); await starts();
+  await key('Enter'); await page.waitForTimeout(4200); const again = await starts(); assert.equal(again.length, 2); assert.ok(again.every((s) => Math.abs(s.offset - 10.4) < 0.001)); // 循環回到開頭
+  await key(' '); await until(() => page.locator('#play').textContent(), '播放');
+  await page.locator('#rate').selectOption('1'); await page.locator('#rate').evaluate((el) => el.blur()); await key('Enter'); const [n] = await until(starts, (v) => v.length > 0);
+  assert.ok(Math.abs(n.offset - 5.2) < 0.001 && Math.abs(n.duration - 40) < 0.3, JSON.stringify(n)); await key(' '); // 1× 直接用原本的聲音
+});
+test('變速準備中：顯示狀態、可以編輯、再按取消、改速度、換專案', async () => {
+  await page.addInitScript(() => { // 讓背景計算慢一點，才看得到準備中
+    const { postMessage } = Worker.prototype; window.__jobs = 0;
+    Worker.prototype.postMessage = function (...args) { window.__jobs++; setTimeout(() => { try { postMessage.apply(this, args); } catch { /* 已經取消 */ } }, 900); };
+  });
+  await spy(); await open(); await page.waitForTimeout(600); const label = () => page.locator('#play').textContent(), jobs = () => page.evaluate(() => window.__jobs);
+  const speed = async (v) => { await page.locator('#rate').selectOption(v); await page.locator('#rate').evaluate((el) => el.blur()); };
+  await speed('0.5'); await key(' '); await until(label, '準備中…'); await key(' '); await until(label, '播放'); await page.waitForTimeout(1300); assert.equal(await label(), '播放'); assert.equal((await starts()).length, 0);
+  await key(' '); await until(label, '暫停'); assert.equal(await jobs(), 1); await key(' '); await starts(); // 剛才算好的直接用
+  await speed('0.75'); await key(' '); await until(label, '準備中…'); await key('n'); await until(count, 12); await key('Escape'); await speed('0.5'); assert.equal(await label(), '準備中…');
+  const [s] = await until(starts, (v) => v.length === 2, 4000); assert.ok(Math.abs(s.duration - 80) < 0.3, `${s.duration}`); await key(' ');
+  await speed('0.75'); await key(' '); await until(label, '準備中…'); await speed('1'); await until(label, '暫停'); await starts(); await page.waitForTimeout(1200); assert.equal((await starts()).length, 0); await key(' ');
+  await key('Control+s'); await page.waitForTimeout(300); if (await dlg('仍要存檔').isVisible()) await dlg('仍要存檔').click(); await until(() => page.locator('#save-state').textContent(), '已存檔');
+  await speed('0.5'); await key(' '); await until(label, '準備中…'); await page.locator('#back').click(); await page.locator('.card', { hasText: '各種狀況' }).click(); await blk('l1').waitFor(); await page.waitForTimeout(1500);
+  assert.equal(await label(), '播放'); assert.equal((await starts()).length, 0); assert.equal(await page.locator('#rate').inputValue(), '0.5');
+});
 test('聲音載入失敗時提示，仍可編輯', async () => {
   await page.route('**/vocals.ogg', (r) => r.fulfill({ status: 404, body: '' }));
   await open(); await toast('聲音載入失敗'); assert.equal(await count(), 11);

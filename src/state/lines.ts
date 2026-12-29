@@ -7,7 +7,7 @@ import ReplaceDialog from '../components/dialogs/ReplaceDialog.vue';
 import { downloadText } from '../lib/files';
 import { CANCEL, ask, openDialog } from './dialogs';
 import { commit, draft, project, selected, state } from './editor';
-import { isPlaying, loop, nowMs, play, stop } from './playback';
+import { isPlaying, isWaiting, loop, nowMs, play, stop } from './playback';
 import { reveal } from './timeline';
 import { toast } from './toasts';
 
@@ -137,7 +137,7 @@ export function playSelection() {
   if (first) play({ start: first.start_ms / 1000, end: Math.max(...selected.value.map((l) => l.end_ms)) / 1000 });
 }
 export function togglePlay() {
-  if (isPlaying()) stop();
+  if (isPlaying() || isWaiting()) stop();
   else if (loop.value && state.sel.length) playSelection();
   else play();
 }
