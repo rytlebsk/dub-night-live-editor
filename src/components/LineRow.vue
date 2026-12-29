@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { LIMITS, fmt, type Line } from '../core/core.js';
-import { characterOf, clickLine, commit, select, state } from '../state/editor';
+import { characterOf, clickLine, commit, jumpTo, select } from '../state/editor';
 import { playSelection } from '../state/lines';
 
 const { line, on } = defineProps<{ line: Line; on: boolean; now: boolean }>();
@@ -19,8 +19,10 @@ function move(e: KeyboardEvent) {
   if (!d) return;
   e.preventDefault();
   const row = (e.currentTarget as HTMLElement).closest('.row')!;
-  const next = (d > 0 ? row.nextElementSibling : row.previousElementSibling)?.querySelector('input');
-  if (next) { state.sel = []; next.focus(); }
+  const next = d > 0 ? row.nextElementSibling : row.previousElementSibling, input = next?.querySelector('input');
+  if (!input) return;
+  select([(next as HTMLElement).dataset.id!], { seek: true }); // 用鍵盤換句會跟著跳
+  input.focus();
 }
 </script>
 
@@ -30,7 +32,7 @@ function move(e: KeyboardEvent) {
     <span class="who">{{ character.name }}</span>
     <input
       type="text" :value="text" :maxlength="LIMITS.lineText" aria-label="台詞文字" placeholder="（沒有文字）"
-      @click.stop @dblclick.stop @focus="on || select([line.id], { seek: true })" @input="type" @keydown="move"
+      @click.stop="$event.altKey && jumpTo(line.id)" @dblclick.stop @focus="on || select([line.id])" @input="type" @keydown="move"
     >
   </div>
 </template>

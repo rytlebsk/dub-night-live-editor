@@ -103,6 +103,13 @@ export function select(ids: string[], options: { seek?: boolean } = {}) {
   void nextTick(() => document.querySelector(`.row[data-id="${CSS.escape(first)}"]`)?.scrollIntoView({ block: 'nearest' }));
 }
 
+// 選取一句並跳到它的開頭，播放中也跳
+export function jumpTo(id: string) {
+  select([id]);
+  seek(project.value.lines.find((l) => l.id === id)!.start_ms);
+}
+
+// 點台詞只選取，不動播放點；Alt+點才跳過去
 export function clickLine(id: string, e: MouseEvent) {
   if (e.shiftKey && state.anchor) {
     const keep = state.anchor, order = sorted.value.map((l) => l.id);
@@ -110,7 +117,8 @@ export function clickLine(id: string, e: MouseEvent) {
     select(order.slice(Math.min(a, b), Math.max(a, b) + 1));
     state.anchor = keep;
   } else if (e.ctrlKey || e.metaKey) select(selection.value.has(id) ? state.sel.filter((x) => x !== id) : [...state.sel, id]);
-  else select([id], { seek: true });
+  else if (e.altKey) jumpTo(id);
+  else select([id]);
 }
 
 export const view = ref<'none' | 'shelf' | 'editor'>('none');

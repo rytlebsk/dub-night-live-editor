@@ -354,8 +354,31 @@ test('多選：[ ] 各自對齊並略過太短的，檢視欄調整開頭結尾'
   assert.deepEqual([await span('l1'), await span('l2')], [[a[0] + 50, a[1] - 100], [b[0] + 50, b[1] - 100]]);
   await i.getByLabel('結尾毫秒數').fill('99999'); await i.getByRole('button', { name: '結尾提早' }).click(); assert.equal((await span('l1'))[1] - (await span('l1'))[0], 100);
 });
+test('點擊和播放點：只有波形和 Alt+點會移動播放點', async () => {
+  await open(); await page.waitForTimeout(600); const pickOnly = async (want, at) => { assert.deepEqual(await on(), want); assert.equal(await clock(), at); };
+  await seekTo(8000); const at = await clock(); assert.notEqual(at, '0:00.000');
+  await blk('l1').click(); await pickOnly(['l1'], at); await row('l2').locator('.who').click(); await pickOnly(['l2'], at); await row('l3').locator('input').click(); await pickOnly(['l3'], at);
+  await blk('l1').click({ modifiers: ['Control'] }); await pickOnly(['l1', 'l3'], at); await row('l2').locator('.who').click({ modifiers: ['Control'] }); await pickOnly(['l1', 'l2', 'l3'], at);
+  await blk('l2').click(); await pickOnly(['l2'], at); await row('l4').locator('.who').click({ modifiers: ['Shift'] }); await pickOnly(['l2', 'l3', 'l4'], at);
+  const cue = await page.locator('.cue').first().boundingBox(); await page.mouse.click(mid(cue).x, mid(cue).y); await page.mouse.click(cue.x + 300, mid(cue).y); await pickOnly(['l2', 'l3', 'l4'], at); // 字幕列沒有作用
+  const wave = await page.locator('.lane.top canvas').boundingBox(); await drag({ x: wave.x + 100, y: wave.y + 40 }, { x: wave.x + 300, y: wave.y + 40 }); assert.deepEqual(await on(), ['l2', 'l3', 'l4']); const moved = await clock(); assert.notEqual(moved, at);
+  const l2 = await box('l2'), empty = { x: l2.x - 60, y: mid(l2).y }; await drag(empty, { x: empty.x - 40, y: empty.y }); await pickOnly([], moved); // 軌道空白處只取消選取
+  await blk('l1').click(); await page.mouse.click(empty.x, (await page.locator('.lane[data-char="c3"]').boundingBox()).y + 100); await pickOnly([], moved);
+  await blk('l2').click({ modifiers: ['Alt'] }); await pickOnly(['l2'], '0:05.200'); await row('l3').locator('.who').click({ modifiers: ['Alt'] }); await pickOnly(['l3'], '0:09.200'); await row('l1').locator('input').click({ modifiers: ['Alt'] }); await pickOnly(['l1'], '0:01.200');
+  await pick('l1', 'l2'); await blk('l2').click({ modifiers: ['Alt'] }); await pickOnly(['l2'], '0:05.200'); // 多選時收成那一句
+  await key('n'); await until(count, 12); await key('Escape'); await key('Control+z'); await until(count, 11); // 放開 Alt 後快捷鍵照常
+  await row('l3').locator('input').click(); await key('ArrowDown'); await pickOnly(['l4'], '0:13.200'); await key('Enter'); await pickOnly(['l5'], '0:17.200'); await key('Escape'); await key('ArrowUp'); await pickOnly(['l4'], '0:13.200'); // 鍵盤照舊會跳
+});
+test('Alt 拖曳不算 Alt+點擊；播放中 Alt+點會跳、直接點不會', async () => {
+  await open(); await page.waitForTimeout(600); const b = await box('l2');
+  await drag(mid(b), { x: mid(b).x + 30, y: mid(b).y }, { key: 'Alt' }); assert.equal(await clock(), '0:00.000'); assert.notEqual(await time('l2'), '0:05.200 – 0:07.000'); await key('Control+z');
+  await page.keyboard.down('Alt'); await page.mouse.move(mid(b).x, mid(b).y); await page.mouse.down(); await page.mouse.move(mid(b).x + 30, mid(b).y, { steps: 3 }); await page.mouse.move(mid(b).x, mid(b).y, { steps: 3 }); await page.mouse.up(); await page.keyboard.up('Alt');
+  assert.equal(await clock(), '0:00.000'); assert.equal(await time('l2'), '0:05.200 – 0:07.000'); // 拖出去又拖回來也算拖曳
+  await key(' '); await until(secs, (v) => v > 0.3); await blk('l4').click(); assert.ok(await secs() < 3); assert.deepEqual(await on(), ['l4']);
+  await blk('l3').click({ modifiers: ['Alt'] }); await until(secs, (v) => v > 9.3 && v < 11); assert.equal(await page.locator('#play').textContent(), '暫停'); await row('l2').locator('.who').click({ modifiers: ['Alt'] }); await until(secs, (v) => v > 5.3 && v < 7); await key(' ');
+});
 test('點選、Ctrl 多選、Shift 範圍、點空白取消、點兩下新增', async () => {
-  await open(); await blk('l1').click(); assert.deepEqual(await on(), ['l1']); assert.equal(await clock(), '0:01.200');
+  await open(); await blk('l1').click(); assert.deepEqual(await on(), ['l1']); assert.equal(await clock(), '0:00.000'); // 只選取
   await blk('l3').click({ modifiers: ['Shift'] }); assert.deepEqual(await on(), ['l1', 'l2', 'l3']);
   await blk('l2').click({ modifiers: ['Control'] }); assert.deepEqual(await on(), ['l1', 'l3']);
   const b = await box('l2'), x = b.x - 40, y = mid(b).y;

@@ -30,7 +30,7 @@ const setChorus = (l: Line, on: boolean) => { if (on) { l.chorus = true; delete 
   <aside id="inspector" aria-label="選取的台詞">
     <template v-if="!selected.length">
       <h2>沒有選取台詞</h2>
-      <p class="dim">點清單或時間軸上的台詞來編輯。按住 Ctrl 可以多選，按住 Shift 選一整段。</p>
+      <p class="dim">點清單或時間軸上的台詞來編輯。按住 Ctrl 可以多選，按住 Shift 選一整段，按住 Alt 會跳到那一句的開頭。</p>
     </template>
     <template v-else>
       <h2>{{ selected.length }} 句台詞</h2>

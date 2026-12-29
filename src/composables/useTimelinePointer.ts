@@ -1,6 +1,6 @@
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { clamp, trimRange } from '../core/core.js';
-import { clickLine, commit, project, select, selection, state } from '../state/editor';
+import { clickLine, commit, jumpTo, project, select, selection, state } from '../state/editor';
 import { addLine } from '../state/lines';
 import { nowMs, seek } from '../state/playback';
 import { box, dragging, msAt, preview, scale, snap, type Place } from '../state/timeline';
@@ -8,22 +8,22 @@ import { box, dragging, msAt, preview, scale, snap, type Place } from '../state/
 const EDGE = 7, SNAP_PX = 7, DOUBLE_MS = 380;
 type Mode = 'move' | 'start_ms' | 'end_ms';
 
-// 時間軸的滑鼠操作：點空白處移動播放點、點兩下新增、拖曳台詞移動或改長度。
+// 時間軸的滑鼠操作：點波形移動播放點、點空白處取消選取、點兩下新增、拖曳台詞移動或改長度。
 export function useTimelinePointer() {
   const snapAt = ref<number | null>(null); // 吸附到的時間，用來畫輔助線
   let last = { at: 0, x: 0, y: 0 };
   let untrack = () => {};
   onBeforeUnmount(() => { untrack(); preview.value = null; });
 
-  function track(move: (e: PointerEvent) => void, up: () => void) {
+  function track(move: (e: PointerEvent) => void, up: (cancelled: boolean) => void) {
     dragging.value = true;
     let last: PointerEvent | null = null;
     const follow = (e: PointerEvent) => { last = e; move(e); };
     // 拖曳途中縮放或捲動，滑鼠沒動也要重算，台詞才會留在游標下
     const again = () => { if (last) move(last); };
     const unwatch = watch(scale, again, { flush: 'post' }), scroller = box.value;
-    const drop = (e: PointerEvent) => { if (last) move(e); untrack(); up(); };
-    const cancel = () => { untrack(); up(); };
+    const drop = (e: PointerEvent) => { if (last) move(e); untrack(); up(false); };
+    const cancel = () => { untrack(); up(true); };
     untrack = () => {
       window.removeEventListener('pointermove', follow);
       window.removeEventListener('pointerup', drop);
@@ -50,9 +50,10 @@ export function useTimelinePointer() {
     if (block) return dragLine(e, block);
     const lane = target.closest<HTMLElement>('.lane');
     if (lane?.dataset.char && double) return addLine(msAt(e.clientX), lane.dataset.char);
-    if (!lane?.classList.contains('top') && state.sel.length) select([]);
-    seek(msAt(e.clientX));
-    track((ev) => seek(msAt(ev.clientX)), () => {});
+    if (lane?.classList.contains('top')) { // 只有波形那一列會移動播放點
+      seek(msAt(e.clientX));
+      track((ev) => seek(msAt(ev.clientX)), () => {});
+    } else if ((!lane || lane.dataset.char) && state.sel.length) select([]); // 影片字幕列沒有作用
   }
 
   function dragLine(e: PointerEvent, block: HTMLElement) {
@@ -92,13 +93,13 @@ export function useTimelinePointer() {
       const next = place(d, ev), at = next.get(id)!;
       snapAt.value = hit && (at.start_ms === hit.at || at.end_ms === hit.at) ? hit.at : null; // 整組被擋住而貼不到時不畫線
       preview.value = next;
-    }, () => {
+    }, (cancelled) => {
       const result = preview.value;
       snapAt.value = null; preview.value = null;
       if (result) {
         for (const l of p.lines) Object.assign(l, result.get(l.id));
         commit();
-      } else if (!extend) select([id], { seek: true });
+      } else if (!extend) { if (e.altKey && !cancelled) jumpTo(id); else select([id]); }
     });
   }
 

@@ -31,6 +31,10 @@ export function useShortcuts() {
     e.preventDefault();
     act();
   };
-  onMounted(() => window.addEventListener('keydown', onKeydown));
-  onUnmounted(() => window.removeEventListener('keydown', onKeydown));
+  // Alt 搭配滑鼠用過後，放開時 Windows 可能把焦點移到視窗選單，下一個快捷鍵就沒反應
+  let altMouse = false;
+  const onPointer = (e: PointerEvent) => { altMouse = e.altKey; };
+  const onKeyup = (e: KeyboardEvent) => { if (e.key === 'Alt' && altMouse) { altMouse = false; e.preventDefault(); } };
+  onMounted(() => { window.addEventListener('keydown', onKeydown); window.addEventListener('keyup', onKeyup); window.addEventListener('pointerdown', onPointer, true); });
+  onUnmounted(() => { window.removeEventListener('keydown', onKeydown); window.removeEventListener('keyup', onKeyup); window.removeEventListener('pointerdown', onPointer, true); });
 }
