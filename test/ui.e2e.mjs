@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import test, { after, before, beforeEach, afterEach } from 'node:test';
+import nodeTest, { after, before, beforeEach, afterEach } from 'node:test';
 import { chromium } from 'playwright-core';
 import { BACKUPS, IDS, projectFile, reset } from '../dev/backend.mjs';
 
 const URL_ = process.env.DNL_URL;
+// run-ui.mjs 會同時開幾份，每份只跑輪到自己的測試
+const [part, parts] = (process.env.DNL_PART ?? '0/1').split('/').map(Number);
+let turn = 0;
+const test = (name, fn) => { if (turn++ % parts === part) nodeTest(name, fn); };
 let browser, page, errors;
 before(async () => { browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--autoplay-policy=no-user-gesture-required'] }); });
 after(() => browser.close());
@@ -301,6 +305,25 @@ test('很短的片段：寬視窗裡的時間軸仍占滿，縮放滑桿不會�
   await page.setViewportSize({ width: 1280, height: 900 }); await open(); await page.waitForTimeout(600);
   await page.locator('#zoom').fill('100'); await resize(2560); await page.locator('#zoom').fill('50'); await page.waitForTimeout(100);
   const t = await timeline(); assert.ok(Math.abs(t.inner - t.outer) <= 1, `外框 ${t.outer}，內容 ${t.inner}`); untouched(t);
+  assert.equal(t.zoom, 0); await page.locator('#fit').click(); assert.equal((await timeline()).zoom, 0);
+});
+test('顯示縮放 100%、125%、150%、175%：顯示全長時不會出現橫捲軸', async () => {
+  // 要用真的縮放參數和看得到的捲軸，模擬的 deviceScaleFactor 不會有小數寬度
+  await Promise.all([1, 1.25, 1.5, 1.75].map(async (factor) => {
+    const shown = await chromium.launch({ channel: 'msedge', headless: true, ignoreDefaultArgs: ['--hide-scrollbars'], args: [`--force-device-scale-factor=${factor}`] });
+    try {
+      const p = await (await shown.newContext({ viewport: null })).newPage();
+      await p.goto(`${URL_}#${IDS.demo}`); await p.locator('.blk').first().waitFor();
+      const cdp = await p.context().newCDPSession(p), { windowId } = await cdp.send('Browser.getWindowForTarget'), bad = [];
+      for (const height of [900, 420]) for (let width = 1200; width < 1212; width++) { // 矮的視窗會有直捲軸
+        await cdp.send('Browser.setWindowBounds', { windowId, bounds: { width, height } });
+        const look = () => p.locator('#tl').evaluate((el) => { el.scrollLeft = 99; const x = el.scrollLeft; el.scrollLeft = 0; return { x, bar: el.offsetHeight - el.clientHeight, gap: el.clientWidth - document.getElementById('tl-in').getBoundingClientRect().width }; });
+        let r; for (let n = 0; n < 8; n++) { await p.waitForTimeout(50); r = await look(); if (n && !r.x && !r.bar) break; }
+        if (r.x || r.bar || r.gap > 2) bad.push([factor, width, height, r]);
+      }
+      assert.deepEqual(bad, []);
+    } finally { await shown.close(); }
+  }));
 });
 
 /* ---------- 清單與檢視欄 ---------- */

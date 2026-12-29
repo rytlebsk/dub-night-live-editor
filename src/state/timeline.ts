@@ -35,17 +35,22 @@ function setScale(next: number) {
   zoom.value = scale.value > min ? Math.log(scale.value / min) / Math.log(max / min) * 100 : 0;
 }
 
+// 外框內側的實際寬度，由 ResizeObserver 提供。顯示縮放 125%、150% 時會有小數，clientWidth 卻四捨五入，
+// 用它來算，內容可能比外框多不到 1px 而冒出橫捲軸。
+let contentWidth = 0;
+export const forgetWidth = () => { contentWidth = 0; };
 function measure() {
   headWidth.value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--head'));
-  viewWidth.value = (box.value?.clientWidth ?? 0) - headWidth.value;
+  viewWidth.value = Math.floor(contentWidth || box.value?.clientWidth || 0) - headWidth.value;
 }
 
 export function fit() { measure(); setScale(0); }
 
 // 外框寬度改變：顯示全長時繼續占滿，已放大時保持比例和左緣的時間點，但至少要占滿
-export async function resized() {
+export async function resized(width: number) {
   const el = box.value;
-  if (!el || el.clientWidth <= headWidth.value) return; // 縮到最小時沒有寬度，等恢復再算
+  if (!el || width <= headWidth.value) return; // 縮到最小時沒有寬度，等恢復再算
+  contentWidth = width;
   const full = zoom.value === 0, left = scrollLeft.value / scale.value;
   measure();
   setScale(full ? 0 : scale.value);

@@ -5,14 +5,20 @@ import { sortLines } from '../../core/core.js';
 import { project } from '../../state/editor';
 import { addLine, split } from '../../state/lines';
 import { playing, positionMs } from '../../state/playback';
-import { ROW, box, fit, headWidth, innerWidth, placeOf, resized, scale, scrollLeft, snap, viewWidth, xOf, zoom, zoomTo, zoomToSlider } from '../../state/timeline';
+import { ROW, box, fit, forgetWidth, headWidth, innerWidth, placeOf, resized, scale, scrollLeft, snap, viewWidth, xOf, zoom, zoomTo, zoomToSlider } from '../../state/timeline';
 import TimelineLane from './TimelineLane.vue';
 import WaveformCanvas from './WaveformCanvas.vue';
 
 const el = useTemplateRef('el');
-const resize = new ResizeObserver(() => void resized());
+const resize = new ResizeObserver(([entry]) => void resized(entry!.contentRect.width));
 onMounted(() => { box.value = el.value; resize.observe(el.value!); });
-onBeforeUnmount(() => { resize.disconnect(); box.value = null; });
+onBeforeUnmount(() => { resize.disconnect(); box.value = null; forgetWidth(); });
+
+async function slide(e: Event) {
+  const input = e.target as HTMLInputElement;
+  await zoomToSlider(Number(input.value));
+  input.value = String(zoom.value); // 短片段不能再放大時 zoom 一直是 0，Vue 不會重繪，要自己把滑桿拉回來
+}
 
 const { onPointerDown, dragging, snapAt } = useTimelinePointer();
 
@@ -59,7 +65,7 @@ function onWheel(e: WheelEvent) {
       <button id="split" @click="split">在播放點切開</button>
       <span class="grow" />
       <label class="check"><input id="snap" v-model="snap" type="checkbox"> 吸附</label>
-      <label>縮放 <input id="zoom" type="range" min="0" max="100" :value="zoom" @input="zoomToSlider(Number(($event.target as HTMLInputElement).value))"></label>
+      <label>縮放 <input id="zoom" type="range" min="0" max="100" :value="zoom" @input="slide"></label>
       <button id="fit" class="quiet" @click="fit">顯示全長</button>
     </div>
     <div id="tl" ref="el" tabindex="-1" @scroll="scrollLeft = el!.scrollLeft" @pointerdown="onPointerDown" @wheel="onWheel">

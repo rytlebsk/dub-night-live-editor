@@ -1,6 +1,6 @@
 """實際開 release exe 走一遍：python test/app.py [exe]。需要 Python 的 websockets、psutil，以及 node、ffmpeg。
 只用 test/demo 的複製品；所有暫存放在 .e2e。"""
-import base64, hashlib, json, os, shutil, socket, subprocess, sys, time, urllib.request
+import atexit, base64, hashlib, json, os, shutil, socket, subprocess, sys, time, urllib.request
 from pathlib import Path
 import psutil
 from websockets.sync.client import connect
@@ -84,14 +84,21 @@ meta = big / 'project.json'  # 換個標題，免得和測試專案認錯
 meta.write_text(meta.read_text('utf8').replace('測試專案', '大影片'), 'utf8')
 subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=40,noise=alls=60:allf=t', '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8', '-threads', '6', '-b:v', '12M', str(big / 'video.webm')], check=True)
 
+# exe 會改寫使用者記住的視窗位置，--projects 隔不開。先記下原本的內容，不管怎麼結束都還原
+WINDOW = Path(os.environ['APPDATA']) / 'dev.rytlebsk.dnl-editor/.window-state.json'
+remembered = WINDOW.read_bytes() if WINDOW.exists() else None
+def restore_window():
+    if remembered is not None: WINDOW.write_bytes(remembered)
+    else: WINDOW.unlink(missing_ok=True)
+atexit.register(restore_window)
+
 port = free()
 app = start(port)
-page = Page(port)
 ports, pids = set(), set()
 def watch():
     now = {p.pid for p in family(app.pid)}; pids.update(now); ports.update(listening(now))
 try:
-    t0 = time.time()
+    page = Page(port)
     ok('專案清單', page.until("document.querySelectorAll('.card').length===2"), f'{page.js("location.href")} {page.js("isSecureContext")}')
     watch()
 

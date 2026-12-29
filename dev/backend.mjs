@@ -6,7 +6,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEMO = 'demo0001-0000-4000-8000-000000000001';
-export const PROJECTS = path.join(ROOT, '.test', 'editor-projects'), BACKUPS = path.join(ROOT, '.test', 'backups');
+// DNL_PART 是 n/份數：畫面測試同時開幾份時，各用自己的資料夾和連接埠
+const part = Number((process.env.DNL_PART ?? '0').split('/')[0]), HOME = path.join(ROOT, '.test', ...(part ? [`part-${part}`] : []));
+export const PORT = 5311 + part, PROJECTS = path.join(HOME, 'editor-projects'), BACKUPS = path.join(HOME, 'backups');
 export const IDS = { demo: DEMO, rich: 'rich0001', big: 'big00300' };
 
 const demoFile = path.join(ROOT, 'test', 'demo', 'project.json');
@@ -39,7 +41,7 @@ export async function reset() {
 export async function startBackend() {
   for (const id of Object.values(IDS)) await fs.cp(path.dirname(demoFile), path.join(PROJECTS, id), { recursive: true });
   await reset();
-  return start(process.execPath, [path.join(ROOT, 'dev', 'server.js'), '--no-open', '--port', '5311', '--projects', PROJECTS, '--backups', BACKUPS], '127.0.0.1:5311/');
+  return start(process.execPath, [path.join(ROOT, 'dev', 'server.js'), '--no-open', '--port', String(PORT), '--projects', PROJECTS, '--backups', BACKUPS], `127.0.0.1:${PORT}/`);
 }
 
 // 等到程式印出網址才算啟動完成
@@ -53,4 +55,4 @@ export function start(command, args, ready) {
   });
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) { await startBackend(); console.log('後端：http://127.0.0.1:5311/，專案：', PROJECTS); }
+if (import.meta.url === pathToFileURL(process.argv[1]).href) { await startBackend(); console.log('後端：', `http://127.0.0.1:${PORT}/`, '專案：', PROJECTS); }
