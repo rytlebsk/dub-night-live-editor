@@ -26,6 +26,8 @@ const slots = (id: CommandId) => Math.max(1, keysOf(id).length + Number(isRecord
 const textOf = (id: CommandId, at: number) => { const key = keysOf(id)[at]; return isRecording(id, at) ? prompt.value : key ? labelOf(key) : '未設定'; };
 
 function stop() { recording.value = null; held.value = []; }
+const dropNote = () => { if (!recording.value && note.value?.id) note.value = null; }; // 某一列的說明跟著錄製一起結束
+function cancel() { stop(); dropNote(); }
 function record(id: CommandId, at: number) {
   const again = isRecording(id, at);
   stop(); clash.value = null; note.value = null;
@@ -48,22 +50,23 @@ function onKey(e: KeyboardEvent) {
   if (e.type === 'keyup' || e.repeat) return;
   const combo = recorded(e);
   if (combo === 'modifier') return; // 等後面的鍵
-  if (combo === 'Escape' || e.key === 'Escape') return stop();
+  if (combo === 'Escape' || e.key === 'Escape') return cancel();
   if (!combo) { note.value = { id: now.id, text: '讀不到這個鍵。請換一個，或先把輸入法切換成英文' }; return; }
   if (!isCombo(combo)) { note.value = { id: now.id, text: '這個鍵不能指定，請換一個' }; return; }
   const keys = [...keysOf(now.id)];
   keys[now.at] = combo;
   propose(now.id, [...new Set(keys)]);
 }
-// 點別的地方或切換視窗就取消；點錄製中的那一格由它自己的 click 處理
+// 點別的地方或切換視窗就取消；點錄製中的那一格由它自己的 click 處理。
+// 說明等到 click 才收，不然按下時下面的列往上移，就點不到原本要點的
 const onPointer = (e: PointerEvent) => { if (!(e.target as Element).closest('.recording')) stop(); };
 onMounted(() => {
   for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, onKey, true);
-  window.addEventListener('pointerdown', onPointer, true); window.addEventListener('blur', stop);
+  window.addEventListener('pointerdown', onPointer, true); window.addEventListener('click', dropNote); window.addEventListener('blur', cancel);
 });
 onBeforeUnmount(() => {
   for (const type of ['keydown', 'keyup'] as const) window.removeEventListener(type, onKey, true);
-  window.removeEventListener('pointerdown', onPointer, true); window.removeEventListener('blur', stop);
+  window.removeEventListener('pointerdown', onPointer, true); window.removeEventListener('click', dropNote); window.removeEventListener('blur', cancel);
 });
 </script>
 

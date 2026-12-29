@@ -343,6 +343,15 @@ test('錄製快捷鍵：即時顯示按住的鍵；點別處、切換視窗、�
   const t = await tip.boundingBox(); assert.ok(t.y + t.height <= view.y + view.height + 1, `${t.y + t.height} ${view.y + view.height}`); await tip.getByRole('button', { name: '取消' }).click();
   await cell('split').focus(); await key('Enter'); assert.equal(await rec.count(), 1); await key('Enter'); await page.locator('#dialog .clash').getByRole('button', { name: '取消' }).click(); assert.deepEqual(await keysShown('split'), ['W']); // 只用鍵盤也能錄
 });
+test('錄製快捷鍵：取消後說明一起消失，恢復預設的說明留著', async () => {
+  await open(); await openKeys(); const cell = (id) => bind(id).locator('.key').first(), tip = page.locator('#dialog .clash'), rec = page.locator('#dialog .recording');
+  const cancels = { Esc: () => key('Escape'), 點別處: () => page.locator('#dialog h2').click(), 切換視窗: () => page.evaluate(() => window.dispatchEvent(new Event('blur'))), 再點一次: () => cell('play').click() };
+  for (const [name, cancel] of Object.entries(cancels)) { await cell('play').click(); await key('Tab'); await tip.getByText('這個鍵不能指定').waitFor(); assert.equal(await rec.count(), 1); await cancel(); assert.equal(await rec.count(), 0, name); assert.equal(await tip.count(), 0, name); assert.deepEqual(await keysShown('play'), ['空白鍵']); }
+  // 說明消失會讓下面的列往上移，點下面的欄位仍要一次就點到
+  await cell('play').click(); await key('Tab'); await tip.waitFor(); const b = await cell('playSelection').boundingBox(); await page.mouse.move(b.x + 20, b.y + b.height - 3); await page.mouse.down(); await page.waitForTimeout(80); await page.mouse.up();
+  assert.equal(await tip.count(), 0); assert.equal(await bind('playSelection').locator('.recording').count(), 1); await key('Escape');
+  await page.locator('#dialog').getByRole('button', { name: '全部恢復預設' }).click(); const all = page.locator('#dialog').getByText('全部恢復成預設的快捷鍵了'); await all.waitFor(); await page.locator('#dialog h2').click(); await page.evaluate(() => window.dispatchEvent(new Event('blur'))); assert.equal(await all.count(), 1);
+});
 test('錄製快捷鍵：中文輸入法開著時看實體按鍵，讀不到的會說明', async () => {
   await open(); await openKeys(); const press = (o) => page.evaluate((v) => { const { keyCode, ...init } = v, e = new KeyboardEvent(v.type ?? 'keydown', { bubbles: true, cancelable: true, ...init }); if (keyCode) Object.defineProperty(e, 'keyCode', { value: keyCode }); document.activeElement.dispatchEvent(e); }, o);
   const rec = page.locator('#dialog .recording'), start = () => bind('merge').locator('.key').first().click();
