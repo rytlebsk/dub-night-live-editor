@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, useTemplateRef } from 'vue';
 import { fmt } from '../core/core.js';
 import type { Mix } from '../lib/player';
+import { hint } from '../state/commands';
 import { project } from '../state/editor';
 import { togglePlay } from '../state/lines';
 import { attachVideo, detachVideo, loop, mix, playing, positionMs, rate, setMix, setRate } from '../state/playback';
@@ -23,7 +24,7 @@ const valueOf = (e: Event) => (e.target as HTMLSelectElement).value;
       <CaptionOverlay />
     </div>
     <div class="transport">
-      <button id="play" class="primary" title="空白鍵" @click="togglePlay">{{ playing ? '暫停' : '播放' }}</button>
+      <button id="play" class="primary" :title="hint('play')" @click="togglePlay">{{ playing ? '暫停' : '播放' }}</button>
       <output id="clock">{{ fmt(positionMs) }}</output>
       <label>聲音 <select id="mix" :value="mix" @change="setMix(valueOf($event) as Mix)">
         <option v-for="(label, key) in mixes" :key="key" :value="key">{{ label }}</option>

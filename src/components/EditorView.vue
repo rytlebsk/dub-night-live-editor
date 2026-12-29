@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted } from 'vue';
-import { showHelp, useShortcuts } from '../composables/useShortcuts';
+import { useShortcuts } from '../composables/useShortcuts';
+import { hint, showHelp } from '../state/commands';
 import { canRedo, canUndo, dirty, project, state, step } from '../state/editor';
 import { startClock } from '../state/playback';
 import { browseBackups, leave, save } from '../state/session';
@@ -22,11 +23,11 @@ onUnmounted(() => stopClock());
       <h1 id="title">{{ project.title || '（沒有標題）' }}</h1>
       <span id="save-state" role="status">{{ state.saving ? '存檔中…' : dirty ? '有修改還沒存檔' : '已存檔' }}</span>
       <span class="grow" />
-      <button id="undo" class="quiet" title="Ctrl+Z" :disabled="!canUndo" @click="step(-1)">復原</button>
-      <button id="redo" class="quiet" title="Ctrl+Y" :disabled="!canRedo" @click="step(1)">重做</button>
+      <button id="undo" class="quiet" :title="hint('undo')" :disabled="!canUndo" @click="step(-1)">復原</button>
+      <button id="redo" class="quiet" :title="hint('redo')" :disabled="!canRedo" @click="step(1)">重做</button>
       <button id="backups" class="quiet" @click="browseBackups">備份</button>
-      <button id="help" class="quiet" title="?" @click="showHelp">快捷鍵</button>
-      <button id="save" class="primary" title="Ctrl+S" :disabled="!dirty || state.saving" @click="save()">存檔</button>
+      <button id="help" class="quiet" :title="hint('help')" @click="showHelp">快捷鍵</button>
+      <button id="save" class="primary" :title="hint('save')" :disabled="!dirty || state.saving" @click="save()">存檔</button>
     </header>
     <section class="work">
       <StagePanel />

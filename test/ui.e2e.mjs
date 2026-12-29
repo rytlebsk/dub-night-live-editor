@@ -198,8 +198,56 @@ test('↑↓ 選台詞、? 說明、對話框開著時快捷鍵停用', async ()
   await open(); await key('ArrowDown'); assert.deepEqual(await on(), ['l1']); await key('ArrowDown'); assert.deepEqual(await on(), ['l2']);
   assert.equal(await clock(), '0:05.200');
   await key('ArrowUp'); assert.deepEqual(await on(), ['l1']);
-  await key('?'); await page.locator('#dialog dl').waitFor(); assert.equal(await page.locator('#dialog dt').count(), 22);
+  await key('?'); await page.locator('#dialog dl.keys').waitFor(); assert.equal(await page.locator('#dialog .keys dt').count(), 38);
   await key('Delete'); await key('Escape'); await until(() => page.locator('#dialog').evaluate((d) => d.open), false); assert.equal(await count(), 11);
+});
+
+// 自訂快捷鍵
+const bind = (id) => page.locator(`#dialog dd[data-command="${id}"]`);
+const keysShown = (id) => bind(id).locator('button.key').allTextContents().then((all) => all.slice(0, -1));
+const openKeys = async () => { await page.locator('#help').click(); await page.locator('#dialog dl.keys').waitFor(); };
+const closeDialog = async () => { await dlg('關閉').click(); await until(() => page.locator('#dialog').evaluate((d) => d.open), false); };
+test('自訂快捷鍵：修改、提示跟著變、重開後仍有效、恢復預設', async () => {
+  await open(); assert.equal(await page.locator('#add').getAttribute('title'), 'N'); assert.equal(await page.locator('#redo').getAttribute('title'), 'Ctrl+Y、Ctrl+Shift+Z');
+  await openKeys(); assert.deepEqual(await keysShown('help'), ['Shift+/']); assert.deepEqual(await keysShown('startEarlier'), ['Shift+,']);
+  await bind('add').locator('.key').first().click(); await key('s'); // S 是切開
+  await page.locator('#dialog .clash').getByText('目前是「在播放點切開台詞」').waitFor(); assert.deepEqual([await keysShown('add'), await keysShown('split')], [['N'], ['S']]);
+  await page.locator('#dialog .clash').getByRole('button', { name: '取消' }).click(); assert.deepEqual([await keysShown('add'), await keysShown('split')], [['N'], ['S']]);
+  await bind('add').locator('.key').first().click(); await key('Control+Alt+k'); assert.deepEqual(await keysShown('add'), ['Ctrl+Alt+K']);
+  await closeDialog(); await key('n'); await page.waitForTimeout(80); assert.equal(await count(), 11); await key('Control+Alt+k'); await until(count, 12);
+  assert.equal(await page.locator('#add').getAttribute('title'), 'Ctrl+Alt+K'); await key('Control+z'); await key('Escape'); await key('Control+z'); await until(count, 11);
+  await page.goto('about:blank'); await open(); await key('Control+Alt+k'); await until(count, 12); await key('Escape'); await key('Control+z'); await until(count, 11);
+  await openKeys(); await bind('split').locator('.key').last().click(); await key('n'); assert.deepEqual(await keysShown('split'), ['S', 'N']); // N 已經空出來
+  await bind('add').getByRole('button', { name: '恢復預設' }).click(); await page.locator('#dialog .clash').getByRole('button', { name: /^改給/ }).click();
+  assert.deepEqual([await keysShown('add'), await keysShown('split')], [['N'], ['S']]);
+  await bind('duplicate').getByRole('button', { name: '清除' }).click(); assert.deepEqual(await keysShown('duplicate'), []);
+  await closeDialog(); await row('l1').locator('.who').click(); await key('Control+Shift+d'); await page.waitForTimeout(80); assert.equal(await count(), 11); // 不會變成 Ctrl+D
+  await openKeys(); await page.locator('#dialog').getByRole('button', { name: '全部恢復預設' }).click(); assert.deepEqual(await keysShown('duplicate'), ['Ctrl+Shift+D']);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('dnl-settings')).keys), {});
+});
+test('錄製快捷鍵：不觸發原本的指令，Esc 取消，Enter 和空白鍵可以指定', async () => {
+  await open(); await row('l1').locator('.who').click(); await openKeys();
+  const isOpen = () => page.locator('#dialog').evaluate((d) => d.open);
+  await bind('merge').locator('.key').first().click(); await key('Escape'); assert.ok(await isOpen()); assert.deepEqual(await keysShown('merge'), ['M']);
+  await bind('merge').locator('.key').first().click(); await key('Delete'); await page.locator('#dialog .clash').waitFor(); assert.equal(await count(), 11);
+  await page.locator('#dialog .clash').getByRole('button', { name: '取消' }).click();
+  await bind('merge').locator('.key').first().click(); await key('Shift'); await key('Tab'); await page.getByText('這個鍵不能指定').waitFor(); await key('Shift+Enter'); assert.deepEqual(await keysShown('merge'), ['Shift+Enter']);
+  await bind('playSelection').locator('.key').first().click(); await key(' '); await page.locator('#dialog .clash').getByRole('button', { name: /^改給/ }).click(); assert.deepEqual([await keysShown('playSelection'), await keysShown('play')], [['空白鍵'], []]);
+  await key('Escape'); await until(isOpen, false); assert.deepEqual(await on(), ['l1']);
+});
+test('自訂快捷鍵：打字時單鍵不觸發，含 Ctrl 的才觸發；輸入法組字時不觸發', async () => {
+  await open(); await openKeys(); await bind('save').locator('.key').last().click(); await key('q'); await bind('copyDown').locator('.key').first().click(); await key('F2'); await closeDialog();
+  await row('l1').locator('input').fill(''); await page.keyboard.type('qQ,<?n'); assert.equal(await row('l1').locator('input').inputValue(), 'qQ,<?n'); assert.equal(await count(), 11);
+  await key('F2'); await until(count, 12);
+  await key('Escape'); await page.evaluate(() => { for (const o of [{ key: 'n', isComposing: true }, { key: 'Process', keyCode: 229 }, { key: 'n', keyCode: 229 }]) window.dispatchEvent(new KeyboardEvent('keydown', o)); }); assert.equal(await count(), 12);
+});
+test('設定壞掉或有不認得的值時，那一項用預設值', async () => {
+  for (const raw of ['{', '5', '{"keys":5}', '{"keys":{"add":["Escape"],"split":"K","merge":["K"],"nope":["N"],"undo":["n"]},"later":{"x":1}}']) {
+    await page.goto(URL_); await page.evaluate((v) => localStorage.setItem('dnl-settings', v), raw); await page.goto('about:blank');
+    await open(); await key('n'); await until(count, 12); assert.equal(await page.locator('#undo').getAttribute('title'), 'Ctrl+Z');
+  }
+  await key('Escape'); await openKeys(); assert.deepEqual(await keysShown('merge'), ['K']); await bind('merge').getByRole('button', { name: '恢復預設' }).click();
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('dnl-settings')).later), { x: 1 }); // 新版的項目原樣留著
 });
 
 /* ---------- 時間軸 ---------- */

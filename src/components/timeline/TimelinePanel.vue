@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';
 import { useTimelinePointer } from '../../composables/useTimelinePointer';
 import { clamp, sortLines } from '../../core/core.js';
+import { hint } from '../../state/commands';
 import { project } from '../../state/editor';
 import { addLine, split } from '../../state/lines';
 import { playing, positionMs } from '../../state/playback';
@@ -70,8 +71,8 @@ function onWheel(e: WheelEvent) {
 <template>
   <section class="timeline">
     <div class="tl-bar">
-      <button id="add" @click="addLine()">新增台詞</button>
-      <button id="split" @click="split">在播放點切開</button>
+      <button id="add" :title="hint('add')" @click="addLine()">新增台詞</button>
+      <button id="split" :title="hint('split')" @click="split">在播放點切開</button>
       <span class="grow" />
       <label class="check"><input id="snap" v-model="snap" type="checkbox"> 吸附</label>
       <label>縮放 <input id="zoom" type="range" min="0" max="100" :value="zoom" @input="slide"></label>

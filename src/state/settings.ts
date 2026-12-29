@@ -1,0 +1,31 @@
+import { reactive, watch } from 'vue';
+import { isCombo } from '../lib/keys';
+
+// 編輯器自己的設定，存在 localStorage，不寫進專案檔，也不進復原紀錄。
+// 每一項各自檢查：讀不到、壞掉或有不認得的值時，只有那一項用預設值。
+export interface Settings {
+  keys: Record<string, string[]>; // 只記使用者改過的指令
+}
+
+const STORE = 'dnl-settings', VERSION = 1;
+type Parsers = { [K in keyof Settings]: (raw: unknown) => Settings[K] };
+const PARSERS: Parsers = {
+  keys: (raw) => Object.fromEntries(Object.entries(isObject(raw) ? raw : {})
+    .filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every((k) => isCombo(k) || (k === 'Escape' && e[0] === 'deselect')))),
+};
+
+function isObject(v: unknown): v is Record<string, unknown> { return typeof v === 'object' && v !== null && !Array.isArray(v); }
+
+function read(): Record<string, unknown> {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(STORE) ?? '{}');
+    return isObject(raw) ? raw : {};
+  } catch { return {}; }
+}
+
+const stored = read();
+export const settings: Settings = reactive(Object.fromEntries(Object.entries(PARSERS).map(([k, parse]) => [k, parse(stored[k])])) as unknown as Settings);
+// 不認得的項目原樣留著，換回舊版再換回來時才不會弄丟
+watch(settings, (now) => {
+  try { localStorage.setItem(STORE, JSON.stringify({ ...stored, ...now, version: VERSION })); } catch { /* 存不了就只在這次有效 */ }
+}, { deep: true, flush: 'sync' });

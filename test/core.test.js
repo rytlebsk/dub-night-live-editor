@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as core from '../src/core/core.js';
+import * as keys from '../src/lib/keys.ts';
 
 const line = (id, s, e, character = 'a', text = id) => ({ id, start_ms: s, end_ms: e, character, text, draft: false });
 const project = (lines = []) => ({
@@ -186,4 +187,35 @@ test('自訂標籤', () => {
   assert.equal(core.cleanTag('  Genshin Impact '), 'genshin-impact');
   assert.equal(core.cleanTag('a'), null);
   assert.equal(core.cleanTag('a!b'), null);
+});
+
+/* ---------- 快捷鍵 ---------- */
+const press = (key, mods = '') => ({ key, ctrlKey: mods.includes('c'), metaKey: mods.includes('m'), altKey: mods.includes('a'), shiftKey: mods.includes('s') });
+
+test('按鍵組合：字母、符號、Shift、CapsLock 的寫法一致', () => {
+  const cases = [[press('n'), 'N'], [press('N'), 'N'], [press('d', 'cs'), 'Ctrl+Shift+D'], [press('D', 'cs'), 'Ctrl+Shift+D'], [press('s', 'm'), 'Ctrl+S'],
+    [press('?', 's'), 'Shift+/'], [press('?'), 'Shift+/'], [press('<', 's'), 'Shift+,'], [press(',', 's'), 'Shift+,'], [press(','), ','],
+    [press(' '), 'Space'], [press('ArrowLeft', 'a'), 'Alt+ArrowLeft'], [press('F5'), 'F5'], [press('Escape'), 'Escape']];
+  for (const [e, want] of cases) assert.equal(keys.comboOf(e), want);
+  for (const key of ['Control', 'Shift', 'Process', 'Dead', 'Tab', 'Unidentified']) assert.equal(keys.comboOf(press(key)), null, key);
+  assert.equal(keys.labelOf('Ctrl+Shift+ArrowUp'), 'Ctrl+Shift+↑'); assert.equal(keys.labelOf('Shift+,'), 'Shift+,'); assert.equal(keys.labelOf('Space'), '空白鍵');
+  for (const ok of ['N', 'Shift+,', 'Ctrl+=', 'F12', 'Ctrl+Alt+Shift+Delete']) assert.ok(keys.isCombo(ok), ok);
+  for (const bad of ['Escape', 'n', '?', 'Ctrl+', '', 'Shift+Ctrl+N', 'Tab', 5, null]) assert.ok(!keys.isCombo(bad), String(bad));
+});
+test('打字時只有含 Ctrl 的組合或功能鍵能用', () => {
+  for (const ok of ['Ctrl+S', 'Ctrl+Shift+D', 'F2', 'Shift+F2']) assert.ok(keys.worksWhileTyping(ok), ok);
+  for (const no of ['F', 'S', 'Shift+,', 'Alt+ArrowLeft', 'Space', 'Delete']) assert.ok(!keys.worksWhileTyping(no), no);
+});
+test('按鍵分配：改過的優先，被拿走的預設按鍵讓出來', () => {
+  const defaults = { a: ['A'], b: ['B', 'X'], c: ['C'] };
+  assert.deepEqual(keys.resolve(defaults, {}), defaults);
+  assert.deepEqual(keys.resolve(defaults, { c: ['B'], nope: ['A'] }), { a: ['A'], b: ['X'], c: ['B'] });
+  assert.deepEqual(keys.resolve(defaults, { a: [], b: ['Q'], c: ['Q'] }), { a: [], b: ['Q'], c: [] });
+  const isDefault = (k) => ['Ctrl+D', 'Ctrl+Shift+D'].includes(k);
+  assert.deepEqual(keys.candidates('Shift+N', isDefault), ['Shift+N', 'N']);
+  assert.deepEqual(keys.candidates('Ctrl+Shift+D', isDefault), ['Ctrl+Shift+D']); // 清除後不會變成 Ctrl+D
+  assert.deepEqual(keys.candidates('Ctrl+Alt+Shift+D', isDefault), ['Ctrl+Alt+Shift+D', 'Ctrl+Shift+D']);
+  assert.deepEqual(keys.candidates('Ctrl+Alt+D', isDefault), ['Ctrl+Alt+D', 'Ctrl+D']);
+  assert.deepEqual(keys.candidates('Alt+Shift+ArrowLeft', isDefault), ['Alt+Shift+ArrowLeft', 'Alt+ArrowLeft']);
+  assert.deepEqual(keys.candidates('Shift+1', isDefault), ['Shift+1']);
 });

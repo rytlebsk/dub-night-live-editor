@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { Line } from '../../core/core.js';
+import { hint } from '../../state/commands';
 import { project, selected } from '../../state/editor';
 import { assign, chorus, copyDown, duplicate, editSelected, merge, playSelection, removeLines, shift, trim } from '../../state/lines';
 import FadeField from './FadeField.vue';
@@ -34,12 +35,12 @@ const setChorus = (l: Line, on: boolean) => { if (on) { l.chorus = true; delete 
     <template v-else>
       <h2>{{ selected.length }} 句台詞</h2>
       <div class="btns">
-        <button @click="playSelection">播放</button>
+        <button :title="hint('playSelection')" @click="playSelection">播放</button>
         <button @click="chorus">複製給角色…</button>
-        <button title="Ctrl+D" @click="copyDown">往下複製</button>
-        <button title="Ctrl+Shift+D" @click="duplicate">往後再製</button>
-        <button v-if="canMerge" title="M" @click="merge">合併</button>
-        <button @click="removeLines">刪除</button>
+        <button :title="hint('copyDown')" @click="copyDown">往下複製</button>
+        <button :title="hint('duplicate')" @click="duplicate">往後再製</button>
+        <button v-if="canMerge" :title="hint('merge')" @click="merge">合併</button>
+        <button :title="hint('remove')" @click="removeLines">刪除</button>
       </div>
       <label class="field"><span>角色</span><select :value="character ?? ''" @change="assign(valueOf($event))">
         <option v-if="character === undefined" value="">（多個角色）</option>

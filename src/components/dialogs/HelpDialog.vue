@@ -1,19 +1,72 @@
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { comboOf, isCombo, labelOf } from '../../lib/keys';
+import { command, commandIds, defaultsOf, isCustom, keysOf, ownerOf, resetKeys, setKeys, type CommandId } from '../../state/commands';
 import DialogFrame from './DialogFrame.vue';
 
 defineEmits<{ done: [value: null] }>();
-const KEYS = [
-  ['空白鍵', '播放或暫停'], ['Enter', '播放選取的台詞'], ['← →', '移動播放點 0.1 秒，加 Shift 為 1 秒'], ['↑ ↓', '選上一句或下一句'],
-  ['N', '在播放點新增台詞'], ['S', '在播放點切開台詞'], ['M', '合併選取的台詞，每個角色各合成一句'], ['[ ]', '把開始或結束設成播放點'],
-  ['Alt + ← →', '選取的台詞平移 10 毫秒'], [', .', '選取的台詞結尾提早、延後 10 毫秒'], ['Shift + , .', '選取的台詞開頭提早、延後 10 毫秒'], ['1 – 8', '指定角色'], ['Ctrl + ↑ ↓', '選取的台詞移到上一個或下一個角色'],
-  ['Ctrl+D', '同一句往下複製給下一個角色，可以連按'], ['Ctrl+Shift+D', '同一個角色往後再製一份'], ['Ctrl+A', '全選台詞'],
-  ['Delete', '刪除選取的台詞'], ['Ctrl+Z / Ctrl+Y', '復原、重做'], ['Ctrl+S', '存檔'],
-  ['時間軸點兩下', '新增台詞'], ['拖曳台詞', '移動、換角色；拖兩端改長度'], ['拖曳時按住 Alt', '暫時不吸附'],
+const MOUSE = [
+  ['時間軸點兩下', '新增台詞'], ['拖曳台詞', '移動、換角色；拖兩端改長度。選取多句時一起調整'], ['拖曳時按住 Alt', '暫時不吸附'],
+  ['滾輪', '縮放時間軸；在左側角色名稱上是上下捲動'], ['Shift+滾輪', '左右捲動時間軸'], ['Ctrl+點選', '加選或取消一句'], ['Shift+點選', '選一整段'],
 ];
+
+// 正在錄製的位置：指令和它的第幾個按鍵（等於按鍵數量時是新增）
+const recording = ref<{ id: CommandId; at: number } | null>(null);
+const clash = ref<{ id: CommandId; keys: string[]; taken: { key: string; by: CommandId }[] } | null>(null);
+const note = ref('');
+
+const isRecording = (id: CommandId, at: number) => recording.value?.id === id && recording.value.at === at;
+function record(id: CommandId, at: number) { clash.value = null; note.value = ''; recording.value = isRecording(id, at) ? null : { id, at }; }
+
+function propose(id: CommandId, keys: string[]) {
+  recording.value = null; note.value = '';
+  const taken = keys.flatMap((key) => { const by = ownerOf(key); return by && by !== id ? [{ key, by }] : []; });
+  if (taken.length) clash.value = { id, keys, taken }; else { clash.value = null; setKeys(id, keys); }
+}
+function takeOver() { const { id, keys } = clash.value!; clash.value = null; setKeys(id, keys); }
+function resetAll() { recording.value = clash.value = null; note.value = '全部恢復成預設的快捷鍵了'; resetKeys(); }
+
+// 錄製時先攔下所有按鍵：Esc 才不會關掉視窗，空白鍵和 Enter 也不會按到按鈕
+function onKey(e: KeyboardEvent) {
+  const now = recording.value;
+  if (!now) return;
+  e.preventDefault(); e.stopPropagation();
+  if (e.type === 'keyup' || e.repeat || e.isComposing || e.keyCode === 229) return;
+  if (e.key === 'Escape') { recording.value = null; return; }
+  const combo = comboOf(e);
+  if (/^(?:Control|Alt|AltGraph|Shift|Meta)$/.test(e.key)) return; // 等後面的鍵
+  if (!combo || !isCombo(combo)) { note.value = '這個鍵不能指定，請換一個'; return; }
+  const keys = [...keysOf(now.id)];
+  keys[now.at] = combo;
+  propose(now.id, [...new Set(keys)]);
+}
+onMounted(() => { for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, onKey, true); });
+onBeforeUnmount(() => { for (const type of ['keydown', 'keyup'] as const) window.removeEventListener(type, onKey, true); });
 </script>
 
 <template>
   <DialogFrame title="快捷鍵" :actions="[{ label: '關閉', value: null }]" @pick="$emit('done', null)">
-    <dl><template v-for="[key, text] in KEYS" :key="key"><dt>{{ key }}</dt><dd>{{ text }}</dd></template></dl>
+    <p class="dim">點按鍵再按下新的組合就能修改，按 Esc 取消。</p>
+    <p v-if="note" role="status">{{ note }}</p>
+    <dl class="keys">
+      <template v-for="id in commandIds" :key="id">
+        <dt>{{ command(id).name }}</dt>
+        <dd :data-command="id">
+          <button v-for="(key, at) in keysOf(id)" :key="at" type="button" class="key" :aria-pressed="isRecording(id, at)" @click="record(id, at)">{{ isRecording(id, at) ? '請按新的按鍵…' : labelOf(key) }}</button>
+          <button type="button" class="quiet key" :aria-pressed="isRecording(id, keysOf(id).length)" :aria-label="`${command(id).name}：新增按鍵`" @click="record(id, keysOf(id).length)">{{ isRecording(id, keysOf(id).length) ? '請按新的按鍵…' : '＋' }}</button>
+          <span class="grow" />
+          <button v-if="keysOf(id).length" type="button" class="quiet" :aria-label="`${command(id).name}：清除`" @click="propose(id, [])">清除</button>
+          <button v-if="isCustom(id)" type="button" class="quiet" :aria-label="`${command(id).name}：恢復預設`" @click="propose(id, [...defaultsOf(id)])">預設</button>
+        </dd>
+        <dd v-if="clash?.id === id" class="clash" role="alert">
+          <span v-for="t in clash.taken" :key="t.key">「{{ labelOf(t.key) }}」目前是「{{ command(t.by).name }}」。</span>
+          <button type="button" class="primary" @click="takeOver">改給「{{ command(id).name }}」</button>
+          <button type="button" @click="clash = null">取消</button>
+        </dd>
+      </template>
+    </dl>
+    <h3>滑鼠</h3>
+    <dl class="mouse"><template v-for="[key, text] in MOUSE" :key="key"><dt>{{ key }}</dt><dd>{{ text }}</dd></template></dl>
+    <button type="button" class="reset" @click="resetAll">全部恢復預設</button>
   </DialogFrame>
 </template>
