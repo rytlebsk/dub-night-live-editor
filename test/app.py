@@ -139,6 +139,14 @@ try:
     watch(); page.shot('play.png')
     page.click("document.getElementById('play')")
 
+    # 變速在背景執行緒算好才播放；設定存在 localStorage
+    choose = lambda id, v: page.js(f"(()=>{{const s=document.getElementById('{id}');s.value='{v}';s.dispatchEvent(new Event('change'))}})()")
+    choose('rate', '0.5'); page.click("document.getElementById('play')")
+    ok('0.5× 算好後開始播放', page.until("document.getElementById('play').textContent==='暫停'", 10), page.js("document.getElementById('play').textContent"))
+    a = page.js("document.getElementById('video').currentTime"); time.sleep(2); b = page.js("document.getElementById('video').currentTime")
+    ok('0.5× 的進度是一半', 0.7 < b - a < 1.3, f'2 秒走了 {b - a:.2f}')
+    page.click("document.getElementById('play')"); choose('rate', '1'); choose('autosave', '10')
+
     # 編輯、存檔
     before = FILE.read_bytes()
     page.click("document.querySelector('.row input')")
@@ -210,6 +218,7 @@ try:
     ok('記得視窗位置大小', win.rect(app.main()) == size, f'{size} {win.rect(app.main())}')
     page.js("location.hash='big-video'"); time.sleep(1)
     page.until("document.getElementById('video')?.readyState>=1", 20)
+    ok('重開後記得設定', page.js("document.getElementById('autosave').value") == '10')
     page.js("document.getElementById('video').currentTime=36")
     ok(f'大影片跳到尾端（{(big / "video.webm").stat().st_size >> 20} MB）', page.until("(v=>v.readyState>=2&&!v.seeking&&v.currentTime===36)(document.getElementById('video'))", 20), page.js("document.getElementById('video').error?.message"))
     page.js("document.getElementById('video').currentTime=3")

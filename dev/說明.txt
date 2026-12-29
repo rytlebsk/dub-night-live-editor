@@ -3,7 +3,7 @@ Dub Night Live 編輯器
 雙擊「Dub Night Live 編輯器.exe」開啟，關掉視窗就結束。不需要安裝。
 
 - 需要 Windows 10 或 11。視窗使用系統的 WebView2，Windows 11 內建，Windows 10 通常也有。
-- 每次存檔前，舊版本會先備份到 exe 旁邊的 backups 資料夾。
+- 每次手動存檔前，舊版本會先備份到 exe 旁邊的 backups 資料夾。
 - 從 1.0.0 更新：把新的 exe 放進原本的資料夾，之前的備份就會繼續沿用。
 - 編輯的是遊戲的專案：%APPDATA%\dub-night-live\editor-projects
 - 存檔前請先關閉遊戲。
