@@ -1,5 +1,5 @@
 import { computed } from 'vue';
-import HelpDialog from '../components/dialogs/HelpDialog.vue';
+import SettingsDialog from '../components/dialogs/SettingsDialog.vue';
 import { clamp } from '../core/core.js';
 import { labelOf, resolve } from '../lib/keys';
 import { openDialog } from './dialogs';
@@ -12,7 +12,7 @@ import { settings } from './settings';
 // typing：在輸入框裡也能用，不然瀏覽器會跳出存檔或加入書籤
 interface Command { name: string; keys: string[]; run: () => unknown; typing?: boolean }
 
-export const showHelp = () => void openDialog(HelpDialog);
+export const showSettings = (start: 'general' | 'keys' = 'general') => void openDialog(SettingsDialog, { start });
 const move = (ms: number) => () => seek(nowMs() + ms);
 function selectNeighbour(d: -1 | 1) {
   const order = sorted.value, i = order.findIndex((l) => l.id === state.sel[0]);
@@ -53,7 +53,8 @@ const COMMANDS = {
   undo: { name: '復原', keys: ['Ctrl+Z'], run: () => step(-1) },
   redo: { name: '重做', keys: ['Ctrl+Y', 'Ctrl+Shift+Z'], run: () => step(1) },
   save: { name: '存檔', keys: ['Ctrl+S'], run: () => save(), typing: true },
-  help: { name: '快捷鍵', keys: ['Shift+/'], run: showHelp },
+  help: { name: '快捷鍵', keys: ['Shift+/'], run: () => showSettings('keys') },
+  settings: { name: '設定', keys: ['Ctrl+,'], run: () => showSettings(), typing: true },
 } satisfies Record<string, Command>;
 
 export type CommandId = keyof typeof COMMANDS;

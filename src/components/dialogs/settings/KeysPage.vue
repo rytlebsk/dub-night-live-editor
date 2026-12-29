@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { comboOf, isCombo, labelOf } from '../../lib/keys';
-import { command, commandIds, defaultsOf, isCustom, keysOf, ownerOf, resetKeys, setKeys, type CommandId } from '../../state/commands';
-import DialogFrame from './DialogFrame.vue';
+import { comboOf, isCombo, labelOf } from '../../../lib/keys';
+import { command, commandIds, defaultsOf, isCustom, keysOf, ownerOf, resetKeys, setKeys, type CommandId } from '../../../state/commands';
 
-defineEmits<{ done: [value: null] }>();
 const MOUSE = [
   ['點波形', '移動播放點，可以拖曳'], ['點台詞', '只選取，播放點不動'], ['Alt+點台詞', '選取並跳到台詞開頭，播放中也可以'],
   ['點角色列空白處', '取消選取；點兩下新增台詞'], ['拖曳台詞', '移動、換角色；拖兩端改長度。選取多句時一起調整'], ['拖曳時按住 Alt', '暫時不吸附'],
@@ -47,28 +45,26 @@ onBeforeUnmount(() => { for (const type of ['keydown', 'keyup'] as const) window
 </script>
 
 <template>
-  <DialogFrame title="快捷鍵" :actions="[{ label: '關閉', value: null }]" @pick="$emit('done', null)">
-    <p class="dim">點按鍵再按下新的組合就能修改，按 Esc 取消。</p>
-    <p v-if="note" role="status">{{ note }}</p>
-    <dl class="keys">
-      <template v-for="id in commandIds" :key="id">
-        <dt>{{ command(id).name }}</dt>
-        <dd :data-command="id">
-          <button v-for="(key, at) in keysOf(id)" :key="at" type="button" class="key" :aria-pressed="isRecording(id, at)" @click="record(id, at)">{{ isRecording(id, at) ? '請按新的按鍵…' : labelOf(key) }}</button>
-          <button type="button" class="quiet key" :aria-pressed="isRecording(id, keysOf(id).length)" :aria-label="`${command(id).name}：新增按鍵`" @click="record(id, keysOf(id).length)">{{ isRecording(id, keysOf(id).length) ? '請按新的按鍵…' : '＋' }}</button>
-          <span class="grow" />
-          <button v-if="keysOf(id).length" type="button" class="quiet" :aria-label="`${command(id).name}：清除`" @click="propose(id, [])">清除</button>
-          <button v-if="isCustom(id)" type="button" class="quiet" :aria-label="`${command(id).name}：恢復預設`" @click="propose(id, [...defaultsOf(id)])">預設</button>
-        </dd>
-        <dd v-if="clash?.id === id" class="clash" role="alert">
-          <span v-for="t in clash.taken" :key="t.key">「{{ labelOf(t.key) }}」目前是「{{ command(t.by).name }}」。</span>
-          <button type="button" class="primary" @click="takeOver">改給「{{ command(id).name }}」</button>
-          <button type="button" @click="clash = null">取消</button>
-        </dd>
-      </template>
-    </dl>
-    <h3>滑鼠</h3>
-    <dl class="mouse"><template v-for="[key, text] in MOUSE" :key="key"><dt>{{ key }}</dt><dd>{{ text }}</dd></template></dl>
-    <button type="button" class="reset" @click="resetAll">全部恢復預設</button>
-  </DialogFrame>
+  <p class="dim">點按鍵再按下新的組合就能修改，按 Esc 取消。</p>
+  <p v-if="note" role="status">{{ note }}</p>
+  <dl class="keys">
+    <template v-for="id in commandIds" :key="id">
+      <dt>{{ command(id).name }}</dt>
+      <dd :data-command="id">
+        <button v-for="(key, at) in keysOf(id)" :key="at" type="button" class="key" :aria-pressed="isRecording(id, at)" @click="record(id, at)">{{ isRecording(id, at) ? '請按新的按鍵…' : labelOf(key) }}</button>
+        <button type="button" class="quiet key" :aria-pressed="isRecording(id, keysOf(id).length)" :aria-label="`${command(id).name}：新增按鍵`" @click="record(id, keysOf(id).length)">{{ isRecording(id, keysOf(id).length) ? '請按新的按鍵…' : '＋' }}</button>
+        <span class="grow" />
+        <button v-if="keysOf(id).length" type="button" class="quiet" :aria-label="`${command(id).name}：清除`" @click="propose(id, [])">清除</button>
+        <button v-if="isCustom(id)" type="button" class="quiet" :aria-label="`${command(id).name}：恢復預設`" @click="propose(id, [...defaultsOf(id)])">預設</button>
+      </dd>
+      <dd v-if="clash?.id === id" class="clash" role="alert">
+        <span v-for="t in clash.taken" :key="t.key">「{{ labelOf(t.key) }}」目前是「{{ command(t.by).name }}」。</span>
+        <button type="button" class="primary" @click="takeOver">改給「{{ command(id).name }}」</button>
+        <button type="button" @click="clash = null">取消</button>
+      </dd>
+    </template>
+  </dl>
+  <h3>滑鼠</h3>
+  <dl class="mouse"><template v-for="[key, text] in MOUSE" :key="key"><dt>{{ key }}</dt><dd>{{ text }}</dd></template></dl>
+  <button type="button" class="reset" @click="resetAll">全部恢復預設</button>
 </template>

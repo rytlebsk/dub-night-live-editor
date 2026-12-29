@@ -239,15 +239,34 @@ test('↑↓ 選台詞、? 說明、對話框開著時快捷鍵停用', async ()
   await open(); await key('ArrowDown'); assert.deepEqual(await on(), ['l1']); await key('ArrowDown'); assert.deepEqual(await on(), ['l2']);
   assert.equal(await clock(), '0:05.200');
   await key('ArrowUp'); assert.deepEqual(await on(), ['l1']);
-  await key('?'); await page.locator('#dialog dl.keys').waitFor(); assert.equal(await page.locator('#dialog .keys dt').count(), 38);
+  await key('?'); await page.locator('#dialog dl.keys').waitFor(); assert.equal(await page.locator('#dialog .keys dt').count(), 39); assert.equal(await page.locator('#dialog').getByRole('tab', { selected: true }).textContent(), '快捷鍵');
   await key('Delete'); await key('Escape'); await until(() => page.locator('#dialog').evaluate((d) => d.open), false); assert.equal(await count(), 11);
 });
 
 // 自訂快捷鍵
 const bind = (id) => page.locator(`#dialog dd[data-command="${id}"]`);
 const keysShown = (id) => bind(id).locator('button.key').allTextContents().then((all) => all.slice(0, -1));
-const openKeys = async () => { await page.locator('#help').click(); await page.locator('#dialog dl.keys').waitFor(); };
+const openSettings = async () => { await page.locator('#settings').click(); await page.locator('#dialog .settings').waitFor(); };
+const openKeys = async () => { await openSettings(); await page.locator('#dialog').getByRole('tab', { name: '快捷鍵' }).click(); await page.locator('#dialog dl.keys').waitFor(); };
+const autosave = async (set) => { await openSettings(); const el = page.locator('#autosave'); if (set !== undefined) await el.selectOption(set); const v = await el.inputValue(); await closeDialog(); return v; };
 const closeDialog = async () => { await dlg('關閉').click(); await until(() => page.locator('#dialog').evaluate((d) => d.open), false); };
+test('設定：兩頁大小一樣、鍵盤換頁、立刻生效並記住；專案清單也能開', async () => {
+  await page.goto(URL_); await page.locator('.card').first().waitFor(); assert.equal(await autosave('10'), '10'); assert.equal(await page.locator('.card').count(), 3);
+  await open(); assert.equal(await page.locator('header #autosave, #help').count(), 0); assert.equal(await page.locator('#settings').getAttribute('title'), 'Ctrl+,');
+  const tabs = page.locator('#dialog').getByRole('tab'), now = () => page.locator('#dialog [aria-selected=true]').textContent(), size = () => page.locator('#dialog').boundingBox();
+  await row('l1').locator('input').focus(); await key('Control+,'); await page.locator('#autosave').waitFor(); assert.equal(await page.locator('#autosave').inputValue(), '10'); // 打字時也能開
+  assert.equal(await now(), '一般'); const s = await size(); assert.ok(await tabs.first().evaluate((el) => el === document.activeElement));
+  await key('ArrowRight'); assert.equal(await now(), '快捷鍵'); assert.ok(await tabs.last().evaluate((el) => el === document.activeElement)); assert.deepEqual(await size(), s);
+  await page.locator('#settings-page').evaluate((el) => { el.scrollTop = 9999; }); assert.ok(await page.locator('#settings-page').evaluate((el) => el.scrollTop > 200)); assert.equal(await page.locator('#dialog').evaluate((el) => el.scrollHeight <= el.clientHeight), true);
+  for (const el of [tabs.first(), dlg('關閉'), page.locator('#dialog h2')]) { const r = await el.boundingBox(); assert.ok(r.y >= s.y && r.y + r.height <= s.y + s.height); }
+  await key('Home'); assert.equal(await now(), '一般'); await key('ArrowLeft'); assert.equal(await now(), '快捷鍵'); await key('Escape'); await until(() => page.locator('#dialog').evaluate((d) => d.open), false);
+  await key('Escape'); await key('?'); await until(now, '快捷鍵'); await closeDialog(); // 先離開輸入框
+  await page.setViewportSize({ width: 700, height: 480 }); await openKeys(); const small = await size(); assert.ok(small.y >= 0 && small.y + small.height <= 480); assert.ok(await dlg('關閉').isVisible()); await closeDialog();
+});
+test('舊的自訂按鍵保留；已經用掉 Ctrl+, 的人，設定讓出來', async () => {
+  await page.goto(URL_); await page.evaluate(() => localStorage.setItem('dnl-settings', JSON.stringify({ version: 1, keys: { add: ['Ctrl+,'], help: ['F1'] } }))); await page.goto('about:blank');
+  await open(); assert.equal(await page.locator('#settings').getAttribute('title'), null); await key('Control+,'); await until(count, 12); await key('Escape'); await key('F1'); await page.locator('#dialog dl.keys').waitFor(); assert.deepEqual([await keysShown('add'), await keysShown('settings')], [['Ctrl+,'], []]);
+});
 test('自訂快捷鍵：修改、提示跟著變、重開後仍有效、恢復預設', async () => {
   await open(); assert.equal(await page.locator('#add').getAttribute('title'), 'N'); assert.equal(await page.locator('#redo').getAttribute('title'), 'Ctrl+Y、Ctrl+Shift+Z');
   await openKeys(); assert.deepEqual(await keysShown('help'), ['Shift+/']); assert.deepEqual(await keysShown('startEarlier'), ['Shift+,']);
@@ -285,7 +304,7 @@ test('自訂快捷鍵：打字時單鍵不觸發，含 Ctrl 的才觸發；輸�
 test('設定壞掉或有不認得的值時，那一項用預設值', async () => {
   for (const raw of ['{', '5', '{"keys":5}', '{"autosave":2,"keys":{"add":["Escape"],"split":"K","merge":["K"],"nope":["N"],"undo":["n"]},"later":{"x":1}}']) {
     await page.goto(URL_); await page.evaluate((v) => localStorage.setItem('dnl-settings', v), raw); await page.goto('about:blank');
-    await open(); await key('n'); await until(count, 12); assert.equal(await page.locator('#undo').getAttribute('title'), 'Ctrl+Z'); assert.equal(await page.locator('#autosave').inputValue(), '3');
+    await open(); await key('n'); await until(count, 12); assert.equal(await page.locator('#undo').getAttribute('title'), 'Ctrl+Z'); assert.equal(await autosave(), '3');
   }
   await key('Escape'); await openKeys(); assert.deepEqual(await keysShown('merge'), ['K']); await bind('merge').getByRole('button', { name: '恢復預設' }).click();
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('dnl-settings')).later), { x: 1 }); // 新版的項目原樣留著
@@ -650,7 +669,7 @@ test('版面：720 以下用單欄，不套用也不改掉調整過的版面', a
 });
 test('版面設定壞掉時用預設版面，其他設定保留', async () => {
   for (const bad of [{ tree: { dir: 'row', ratio: 0.5, a: 'stage', b: 'side' }, hidden: [] }, { tree: null, hidden: ['stage', 'side', 'inspector', 'timeline'] }, 'x']) {
-    await page.goto(URL_); await page.evaluate((l) => localStorage.setItem('dnl-settings', JSON.stringify({ version: 1, autosave: 5, layout: l })), bad); await page.reload(); await open(); close((await rects()).stage.width, 540); assert.equal(await page.locator('#autosave').inputValue(), '5'); await page.goto('about:blank').catch(() => {});
+    await page.goto(URL_); await page.evaluate((l) => localStorage.setItem('dnl-settings', JSON.stringify({ version: 1, autosave: 5, layout: l })), bad); await page.reload(); await open(); close((await rects()).stage.width, 540); assert.equal(await autosave(), '5'); await page.goto('about:blank').catch(() => {});
   }
 });
 
@@ -809,20 +828,20 @@ const forward = async (sec) => { await page.clock.fastForward(sec * 1000); await
 const gameOff = async () => !(await (await fetch(`${URL_}api/status`)).json()).gameRunning;
 test('自動存檔：時間到才存，不影響復原、選取、游標和輸入中的文字', async (t) => {
   if (!await gameOff()) return t.skip('遊戲正在執行');
-  const sent = await autosaves(); await open(); assert.equal(await page.locator('#autosave').inputValue(), '3');
+  const sent = await autosaves(); await open(); assert.equal(await autosave(), '3');
   await forward(400); assert.equal(sent.length, 0); // 沒有修改就不存
   const input = row('l1').locator('input'); await input.focus(); await key('End'); await page.keyboard.type('甲'); await forward(170); assert.equal(sent.length, 0); assert.equal(await status(), '有修改還沒存檔');
   await key('ArrowLeft'); await forward(12); await until(status, (s) => /^已自動存檔 \d\d:\d\d$/.test(s)); assert.equal((await disk()).lines[0].text, '等等我們！甲');
   assert.equal(sent.length, 1); assert.ok(!('force' in sent[0]) || sent[0].force === false); assert.equal(await page.locator('#toasts div').count(), 0);
   assert.deepEqual(await input.evaluate((el) => [document.activeElement === el, el.selectionStart, el.value]), [true, 5, '等等我們！甲']); assert.deepEqual(await on(), ['l1']);
   assert.ok(await page.locator('#undo').isEnabled()); await key('Escape'); await key('Control+z'); assert.equal(await input.inputValue(), '等等我們！'); assert.equal(await status(), '有修改還沒存檔');
-  await page.locator('#autosave').selectOption('1'); await forward(62); await until(status, (s) => s.startsWith('已自動存檔')); assert.equal(sent.length, 2); // 改了立刻生效
-  await page.locator('#autosave').selectOption('0'); await input.fill('乙'); await forward(3600); assert.equal(sent.length, 2); assert.equal(await status(), '有修改還沒存檔');
+  await autosave('1'); await forward(62); await until(status, (s) => s.startsWith('已自動存檔')); assert.equal(sent.length, 2); // 改了立刻生效
+  await autosave('0'); await input.fill('乙'); await forward(3600); assert.equal(sent.length, 2); assert.equal(await status(), '有修改還沒存檔');
   await page.goto('about:blank').catch(() => {});
 });
 test('自動存檔：剛好存檔時正在打字，復原仍是一步', async (t) => {
   if (!await gameOff()) return t.skip('遊戲正在執行');
-  await autosaves(); await open(); await page.locator('#autosave').selectOption('1'); await row('l2').locator('input').fill('先改'); await page.clock.fastForward(59500);
+  await autosaves(); await open(); await autosave('1'); await row('l2').locator('input').fill('先改'); await page.clock.fastForward(59500);
   const input = row('l1').locator('input'); await input.focus(); await key('End'); await page.keyboard.type('一'); await until(status, (s) => s.startsWith('已自動存檔')); await page.keyboard.type('二');
   await key('Escape'); await key('Control+z'); assert.equal(await input.inputValue(), '等等我們！'); assert.equal(await row('l2').locator('input').inputValue(), '先改');
 });

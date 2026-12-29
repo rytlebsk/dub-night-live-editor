@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { showSettings } from '../state/commands';
 import { openProject, shelf, showShelf } from '../state/session';
 import ProjectCard from './ProjectCard.vue';
 </script>
 
 <template>
   <main id="shelf">
+    <button v-if="shelf" id="settings" class="quiet" @click="showSettings()">設定</button>
     <template v-if="shelf && 'error' in shelf">
       <h1>無法讀取專案</h1>
       <p>{{ shelf.error }}</p>
