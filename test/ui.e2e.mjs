@@ -170,6 +170,16 @@ test('[ ] 對齊播放點、Alt+方向鍵平移、數字鍵指定角色', async 
   await key('Control+a'); assert.equal((await on()).length, 11);
   await key('Escape'); assert.equal((await on()).length, 0); await key('['); await toast('請先選取台詞');
 });
+test(', . 調整結尾、Shift+, . 調整開頭：單選多選、按住連續、一步復原', async () => {
+  await open(); await key(','); await toast('請先選取台詞');
+  await pick('l1', 'l2'); const [a, b] = [await span('l1'), await span('l2')], both = async () => [await span('l1'), await span('l2')];
+  await key(','); await key(','); await key('.'); assert.deepEqual(await both(), [[a[0], a[1] - 10], [b[0], b[1] - 10]]);
+  await key('Control+z'); assert.deepEqual(await both(), [a, b]); // 連按併成一步
+  await page.keyboard.down('Shift'); for (let i = 0; i < 5; i++) await page.keyboard.down('>'); await page.keyboard.up('>'); await key('<'); await page.keyboard.up('Shift');
+  assert.deepEqual(await both(), [[a[0] + 40, a[1]], [b[0] + 40, b[1]]]); await key('Control+z'); assert.deepEqual(await both(), [a, b]);
+  await row('l1').locator('.who').click(); for (let i = 0; i < 200; i++) await key(','); assert.deepEqual(await both(), [[a[0], a[0] + 100], b]);
+  await row('l1').locator('input').focus(); await page.keyboard.type(',.<>'); assert.deepEqual(await span('l1'), [a[0], a[0] + 100]); // 打字時不觸發
+});
 test('Ctrl+D 往下複製、Ctrl+Shift+D 再製、Ctrl+↑↓ 換角色', async () => {
   await open(); await row('l1').locator('.who').click();
   await key('Control+d'); await until(count, 12); await key('Control+d'); await until(count, 13);
@@ -188,7 +198,7 @@ test('↑↓ 選台詞、? 說明、對話框開著時快捷鍵停用', async ()
   await open(); await key('ArrowDown'); assert.deepEqual(await on(), ['l1']); await key('ArrowDown'); assert.deepEqual(await on(), ['l2']);
   assert.equal(await clock(), '0:05.200');
   await key('ArrowUp'); assert.deepEqual(await on(), ['l1']);
-  await key('?'); await page.locator('#dialog dl').waitFor(); assert.equal(await page.locator('#dialog dt').count(), 20);
+  await key('?'); await page.locator('#dialog dl').waitFor(); assert.equal(await page.locator('#dialog dt').count(), 22);
   await key('Delete'); await key('Escape'); await until(() => page.locator('#dialog').evaluate((d) => d.open), false); assert.equal(await count(), 11);
 });
 

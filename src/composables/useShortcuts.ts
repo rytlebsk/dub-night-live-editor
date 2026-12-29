@@ -18,6 +18,9 @@ function selectNeighbour(d: -1 | 1) {
 const PLAIN: Record<string, () => void> = {
   ' ': lines.togglePlay, enter: lines.playSelection, n: () => lines.addLine(), s: lines.split, m: lines.merge,
   '[': () => lines.trimToPlayhead('start_ms'), ']': () => lines.trimToPlayhead('end_ms'),
+  // 加 Shift 時瀏覽器給的是 < 和 >
+  ',': () => lines.trim('end_ms', -10, 'trim-end'), '.': () => lines.trim('end_ms', 10, 'trim-end'),
+  '<': () => lines.trim('start_ms', -10, 'trim-start'), '>': () => lines.trim('start_ms', 10, 'trim-start'),
   delete: lines.removeLines, backspace: lines.removeLines, escape: () => select([]), '?': showHelp,
   arrowup: () => selectNeighbour(-1), arrowdown: () => selectNeighbour(1),
 };
