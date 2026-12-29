@@ -245,7 +245,7 @@ test('↑↓ 選台詞、? 說明、對話框開著時快捷鍵停用', async ()
 
 // 自訂快捷鍵
 const bind = (id) => page.locator(`#dialog dd[data-command="${id}"]`);
-const keysShown = (id) => bind(id).locator('button.key').allTextContents().then((all) => all.slice(0, -1));
+const keysShown = (id) => bind(id).locator('button.key:not(.none, .recording)').allTextContents();
 const openSettings = async () => { await page.locator('#settings').click(); await page.locator('#dialog .settings').waitFor(); };
 const openKeys = async () => { await openSettings(); await page.locator('#dialog').getByRole('tab', { name: '快捷鍵' }).click(); await page.locator('#dialog dl.keys').waitFor(); };
 const autosave = async (set) => { await openSettings(); const el = page.locator('#autosave'); if (set !== undefined) await el.selectOption(set); const v = await el.inputValue(); await closeDialog(); return v; };
@@ -277,8 +277,8 @@ test('自訂快捷鍵：修改、提示跟著變、重開後仍有效、恢復�
   await closeDialog(); await key('n'); await page.waitForTimeout(80); assert.equal(await count(), 11); await key('Control+Alt+k'); await until(count, 12);
   assert.equal(await page.locator('#add').getAttribute('title'), 'Ctrl+Alt+K'); await key('Control+z'); await key('Escape'); await key('Control+z'); await until(count, 11);
   await page.goto('about:blank'); await open(); await key('Control+Alt+k'); await until(count, 12); await key('Escape'); await key('Control+z'); await until(count, 11);
-  await openKeys(); await bind('split').locator('.key').last().click(); await key('n'); assert.deepEqual(await keysShown('split'), ['S', 'N']); // N 已經空出來
-  await bind('add').getByRole('button', { name: '恢復預設' }).click(); await page.locator('#dialog .clash').getByRole('button', { name: /^改給/ }).click();
+  await openKeys(); await bind('split').getByRole('button', { name: '新增按鍵' }).click(); await key('n'); assert.deepEqual(await keysShown('split'), ['S', 'N']); // N 已經空出來
+  await bind('add').getByRole('button', { name: '恢復預設' }).click(); await page.locator('#dialog .clash').getByRole('button', { name: '改給這個' }).click();
   assert.deepEqual([await keysShown('add'), await keysShown('split')], [['N'], ['S']]);
   await bind('duplicate').getByRole('button', { name: '清除' }).click(); assert.deepEqual(await keysShown('duplicate'), []);
   await closeDialog(); await row('l1').locator('.who').click(); await key('Control+Shift+d'); await page.waitForTimeout(80); assert.equal(await count(), 11); // 不會變成 Ctrl+D
@@ -292,11 +292,37 @@ test('錄製快捷鍵：不觸發原本的指令，Esc 取消，Enter 和空白�
   await bind('merge').locator('.key').first().click(); await key('Delete'); await page.locator('#dialog .clash').waitFor(); assert.equal(await count(), 11);
   await page.locator('#dialog .clash').getByRole('button', { name: '取消' }).click();
   await bind('merge').locator('.key').first().click(); await key('Shift'); await key('Tab'); await page.getByText('這個鍵不能指定').waitFor(); await key('Shift+Enter'); assert.deepEqual(await keysShown('merge'), ['Shift+Enter']);
-  await bind('playSelection').locator('.key').first().click(); await key(' '); await page.locator('#dialog .clash').getByRole('button', { name: /^改給/ }).click(); assert.deepEqual([await keysShown('playSelection'), await keysShown('play')], [['空白鍵'], []]);
+  await bind('playSelection').locator('.key').first().click(); await key(' '); await page.locator('#dialog .clash').getByRole('button', { name: '改給這個' }).click(); assert.deepEqual([await keysShown('playSelection'), await keysShown('play')], [['空白鍵'], []]);
   await key('Escape'); await until(isOpen, false); assert.deepEqual(await on(), ['l1']);
 });
+test('錄製快捷鍵：即時顯示按住的鍵；點別處、切換視窗、換頁都取消；整欄能點', async () => {
+  await open(); await openKeys(); const cell = (id) => bind(id).locator('.key').first(), rec = page.locator('#dialog .recording'), text = () => rec.textContent();
+  await cell('merge').scrollIntoViewIfNeeded(); const dd = await bind('merge').boundingBox(), k = await cell('merge').boundingBox(); assert.ok(k.width > dd.width * 0.5); // 不是小按鈕
+  await page.mouse.click(k.x + k.width - 4, k.y + 4); assert.equal(await text(), '請按下按鍵…'); assert.equal(await rec.count(), 1);
+  await page.keyboard.down('Control'); assert.equal(await text(), 'Ctrl+…'); await page.keyboard.down('Shift'); assert.equal(await text(), 'Ctrl+Shift+…'); await page.keyboard.up('Control'); assert.equal(await text(), 'Shift+…'); await page.keyboard.up('Shift'); assert.equal(await text(), '請按下按鍵…');
+  await page.keyboard.down('Alt'); await page.keyboard.down('Shift'); assert.equal(await text(), 'Alt+Shift+…'); await key('m'); await page.keyboard.up('Shift'); await page.keyboard.up('Alt'); assert.equal(await rec.count(), 0); assert.deepEqual(await keysShown('merge'), ['Alt+Shift+M']);
+  for (const away of [() => page.locator('#dialog h2').click(), () => page.evaluate(() => window.dispatchEvent(new Event('blur'))), () => page.locator('#dialog').getByRole('tab', { name: '一般' }).click().then(() => page.locator('#dialog').getByRole('tab', { name: '快捷鍵' }).click()), () => cell('merge').click()]) {
+    await cell('merge').click(); assert.equal(await rec.count(), 1); await away(); assert.equal(await rec.count(), 0); await key('q'); assert.deepEqual(await keysShown('merge'), ['Alt+Shift+M']);
+  }
+  await cell('merge').click(); await cell('split').click(); assert.equal(await rec.count(), 1); await key('q'); assert.deepEqual([await keysShown('merge'), await keysShown('split')], [['Alt+Shift+M'], ['Q']]); // 換一格錄製
+  await bind('split').getByRole('button', { name: '新增按鍵' }).click(); assert.equal(await rec.count(), 1); await key('Escape'); assert.deepEqual(await keysShown('split'), ['Q']);
+  await bind('split').getByRole('button', { name: '清除' }).click(); assert.equal(await cell('split').textContent(), '未設定'); await cell('split').click(); await key('w'); assert.deepEqual(await keysShown('split'), ['W']);
+  // 最下面看得到的那一列衝突時，說明會捲進來
+  await page.locator('#settings-page').evaluate((el) => { el.scrollTop = 0; const row = el.querySelector('[data-command="add"]').getBoundingClientRect(), r = el.getBoundingClientRect(); el.scrollTop = row.bottom - r.bottom + 2; });
+  const low = await cell('add').boundingBox(); await page.mouse.click(low.x + 20, low.y + 10); await key('w'); const tip = page.locator('#dialog .clash'), view = await page.locator('#settings-page').boundingBox();
+  const t = await tip.boundingBox(); assert.ok(t.y + t.height <= view.y + view.height + 1, `${t.y + t.height} ${view.y + view.height}`); await tip.getByRole('button', { name: '取消' }).click();
+  await cell('split').focus(); await key('Enter'); assert.equal(await rec.count(), 1); await key('Enter'); await page.locator('#dialog .clash').getByRole('button', { name: '取消' }).click(); assert.deepEqual(await keysShown('split'), ['W']); // 只用鍵盤也能錄
+});
+test('錄製快捷鍵：中文輸入法開著時看實體按鍵，讀不到的會說明', async () => {
+  await open(); await openKeys(); const press = (o) => page.evaluate((v) => { const { keyCode, ...init } = v, e = new KeyboardEvent(v.type ?? 'keydown', { bubbles: true, cancelable: true, ...init }); if (keyCode) Object.defineProperty(e, 'keyCode', { value: keyCode }); document.activeElement.dispatchEvent(e); }, o);
+  const rec = page.locator('#dialog .recording'), start = () => bind('merge').locator('.key').first().click();
+  for (const [o, want] of [[{ key: 'Process', code: 'KeyJ', keyCode: 229 }, 'J'], [{ key: 'j', code: 'KeyK', keyCode: 229, ctrlKey: true, shiftKey: true }, 'Ctrl+Shift+K'], [{ key: 'ㄓ', code: 'Digit5', altKey: true }, 'Alt+5'], [{ key: '，', code: 'Comma', altKey: true }, 'Alt+,'], [{ key: 'Process', code: 'F6' }, 'F6']]) { await start(); await press(o); assert.deepEqual(await keysShown('merge'), [want]); }
+  await start(); await press({ key: 'Process', code: 'ShiftLeft', keyCode: 229 }); assert.equal(await rec.textContent(), 'Shift+…');
+  await press({ key: 'Process', code: '', keyCode: 229 }); await page.locator('#dialog .clash', { hasText: '讀不到這個鍵' }).waitFor(); assert.equal(await rec.count(), 1);
+  await press({ key: 'Process', code: 'Tab', keyCode: 229 }); await page.locator('#dialog .clash', { hasText: '這個鍵不能指定' }).waitFor(); await press({ key: 'Process', code: 'Escape', keyCode: 229 }); assert.equal(await rec.count(), 0); assert.ok(await page.locator('#dialog').evaluate((d) => d.open)); assert.deepEqual(await keysShown('merge'), ['F6']);
+});
 test('自訂快捷鍵：打字時單鍵不觸發，含 Ctrl 的才觸發；輸入法組字時不觸發', async () => {
-  await open(); await openKeys(); await bind('save').locator('.key').last().click(); await key('q'); await bind('copyDown').locator('.key').first().click(); await key('F2'); await closeDialog();
+  await open(); await openKeys(); await bind('save').getByRole('button', { name: '新增按鍵' }).click(); await key('q'); await bind('copyDown').locator('.key').first().click(); await key('F2'); await closeDialog();
   await row('l1').locator('input').fill(''); await page.keyboard.type('qQ,<?n'); assert.equal(await row('l1').locator('input').inputValue(), 'qQ,<?n'); assert.equal(await count(), 11);
   await key('F2'); await until(count, 12);
   await key('Escape'); await page.evaluate(() => { for (const o of [{ key: 'n', isComposing: true }, { key: 'Process', keyCode: 229 }, { key: 'n', keyCode: 229 }]) window.dispatchEvent(new KeyboardEvent('keydown', o)); }); assert.equal(await count(), 12);

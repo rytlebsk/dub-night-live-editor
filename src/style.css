@@ -154,13 +154,17 @@ dialog:has(.settings) { width: min(640px, calc(100vw - 32px)); }
 dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; }
 dialog dt { font-family: var(--mono); font-size: 13px; } dialog dd { margin: 0; color: var(--dim); }
 dialog h3 { font-size: 14px; margin: 18px 0 8px; }
-dialog dl.keys { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 2px 12px; align-items: center; }
+dialog dl.keys { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 0 12px; align-items: center; }
 dialog dl.keys dt { font: inherit; font-size: 13px; }
-dialog dl.keys dd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-dialog dl.keys button { font-size: 12px; padding: 1px 7px; }
-dialog .key { font-family: var(--mono); min-width: 2.2em; }
-dialog dl.keys .clash { grid-column: 1 / -1; padding: 8px 10px; margin-bottom: 6px; border-radius: 6px; background: var(--raise); color: var(--text); font-size: 13px; }
-dialog .reset { margin-top: 14px; font-size: 13px; }
+dialog dl.keys dd { display: flex; align-items: center; gap: 4px; padding: 3px 0; }
+dialog dl.keys button { font-size: 12px; padding: 4px 7px; }
+dialog dl.keys .quiet:disabled { visibility: hidden; }
+dialog dl.keys .key { flex: 1 1 0; font-family: var(--mono); font-size: 13px; background: var(--bg); overflow: hidden; text-overflow: ellipsis; }
+dialog dl.keys .key:hover { border-color: var(--text); background: var(--raise); }
+dialog dl.keys .key.none { color: var(--dim); }
+dialog dl.keys .key.recording { flex-grow: 2; background: var(--text); color: var(--bg); border-color: var(--text); outline: 2px solid var(--text); outline-offset: 2px; font-weight: 600; }
+dialog dl.keys .clash { grid-column: 1 / -1; flex-wrap: wrap; padding: 8px 10px; margin: 2px 0 6px; border-radius: 6px; background: var(--raise); color: var(--text); font-size: 13px; }
+.keys-top { display: flex; gap: 12px; align-items: start; justify-content: space-between; } .keys-top button { flex: none; font-size: 13px; }
 .crop { position: relative; line-height: 0; touch-action: none; margin-bottom: 12px; overflow: hidden; }
 .crop canvas { width: 100%; }
 .crop div { position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 9999px #000a; cursor: move; }

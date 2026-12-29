@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { comboOf, isCombo, labelOf } from '../../../lib/keys';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { isCombo, labelOf, modifiersOf, recorded } from '../../../lib/keys';
 import { command, commandIds, defaultsOf, isCustom, keysOf, ownerOf, resetKeys, setKeys, type CommandId } from '../../../state/commands';
 
 const MOUSE = [
@@ -12,59 +12,87 @@ const MOUSE = [
 
 // 正在錄製的位置：指令和它的第幾個按鍵（等於按鍵數量時是新增）
 const recording = ref<{ id: CommandId; at: number } | null>(null);
+const held = ref<string[]>([]); // 錄製中按住的 Ctrl、Alt、Shift
 const clash = ref<{ id: CommandId; keys: string[]; taken: { key: string; by: CommandId }[] } | null>(null);
-const note = ref('');
+const note = ref<{ id: CommandId | null; text: string } | null>(null);
+const prompt = computed(() => (held.value.length ? `${held.value.join('+')}+…` : '請按下按鍵…'));
+
+// 說明出現在那一列下面，最下面的列要捲一下才看得到
+watch([clash, note], () => document.querySelector('#settings-page [role=alert]')?.scrollIntoView({ block: 'nearest' }), { flush: 'post' });
 
 const isRecording = (id: CommandId, at: number) => recording.value?.id === id && recording.value.at === at;
-function record(id: CommandId, at: number) { clash.value = null; note.value = ''; recording.value = isRecording(id, at) ? null : { id, at }; }
+// 一列裡的欄位：每個按鍵一格，沒有按鍵或正在新增時多一格
+const slots = (id: CommandId) => Math.max(1, keysOf(id).length + Number(isRecording(id, keysOf(id).length)));
+const textOf = (id: CommandId, at: number) => { const key = keysOf(id)[at]; return isRecording(id, at) ? prompt.value : key ? labelOf(key) : '未設定'; };
 
+function stop() { recording.value = null; held.value = []; }
+function record(id: CommandId, at: number) {
+  const again = isRecording(id, at);
+  stop(); clash.value = null; note.value = null;
+  if (!again) recording.value = { id, at };
+}
 function propose(id: CommandId, keys: string[]) {
-  recording.value = null; note.value = '';
+  stop(); note.value = null;
   const taken = keys.flatMap((key) => { const by = ownerOf(key); return by && by !== id ? [{ key, by }] : []; });
   if (taken.length) clash.value = { id, keys, taken }; else { clash.value = null; setKeys(id, keys); }
 }
 function takeOver() { const { id, keys } = clash.value!; clash.value = null; setKeys(id, keys); }
-function resetAll() { recording.value = clash.value = null; note.value = '全部恢復成預設的快捷鍵了'; resetKeys(); }
+function resetAll() { stop(); clash.value = null; note.value = { id: null, text: '全部恢復成預設的快捷鍵了' }; resetKeys(); }
 
 // 錄製時先攔下所有按鍵：Esc 才不會關掉視窗，空白鍵和 Enter 也不會按到按鈕
 function onKey(e: KeyboardEvent) {
   const now = recording.value;
   if (!now) return;
   e.preventDefault(); e.stopPropagation();
-  if (e.type === 'keyup' || e.repeat || e.isComposing || e.keyCode === 229) return;
-  if (e.key === 'Escape') { recording.value = null; return; }
-  const combo = comboOf(e);
-  if (/^(?:Control|Alt|AltGraph|Shift|Meta)$/.test(e.key)) return; // 等後面的鍵
-  if (!combo || !isCombo(combo)) { note.value = '這個鍵不能指定，請換一個'; return; }
+  held.value = modifiersOf(e);
+  if (e.type === 'keyup' || e.repeat) return;
+  const combo = recorded(e);
+  if (combo === 'modifier') return; // 等後面的鍵
+  if (combo === 'Escape' || e.key === 'Escape') return stop();
+  if (!combo) { note.value = { id: now.id, text: '讀不到這個鍵。請換一個，或先把輸入法切換成英文' }; return; }
+  if (!isCombo(combo)) { note.value = { id: now.id, text: '這個鍵不能指定，請換一個' }; return; }
   const keys = [...keysOf(now.id)];
   keys[now.at] = combo;
   propose(now.id, [...new Set(keys)]);
 }
-onMounted(() => { for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, onKey, true); });
-onBeforeUnmount(() => { for (const type of ['keydown', 'keyup'] as const) window.removeEventListener(type, onKey, true); });
+// 點別的地方或切換視窗就取消；點錄製中的那一格由它自己的 click 處理
+const onPointer = (e: PointerEvent) => { if (!(e.target as Element).closest('.recording')) stop(); };
+onMounted(() => {
+  for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, onKey, true);
+  window.addEventListener('pointerdown', onPointer, true); window.addEventListener('blur', stop);
+});
+onBeforeUnmount(() => {
+  for (const type of ['keydown', 'keyup'] as const) window.removeEventListener(type, onKey, true);
+  window.removeEventListener('pointerdown', onPointer, true); window.removeEventListener('blur', stop);
+});
 </script>
 
 <template>
-  <p class="dim">點按鍵再按下新的組合就能修改，按 Esc 取消。</p>
-  <p v-if="note" role="status">{{ note }}</p>
+  <div class="keys-top">
+    <p>點一下按鍵欄位，再直接按下想用的按鍵。按 Esc 取消。</p>
+    <button type="button" @click="resetAll">全部恢復預設</button>
+  </div>
+  <p v-if="note && !note.id" role="status">{{ note.text }}</p>
   <dl class="keys">
     <template v-for="id in commandIds" :key="id">
       <dt>{{ command(id).name }}</dt>
       <dd :data-command="id">
-        <button v-for="(key, at) in keysOf(id)" :key="at" type="button" class="key" :aria-pressed="isRecording(id, at)" @click="record(id, at)">{{ isRecording(id, at) ? '請按新的按鍵…' : labelOf(key) }}</button>
-        <button type="button" class="quiet key" :aria-pressed="isRecording(id, keysOf(id).length)" :aria-label="`${command(id).name}：新增按鍵`" @click="record(id, keysOf(id).length)">{{ isRecording(id, keysOf(id).length) ? '請按新的按鍵…' : '＋' }}</button>
-        <span class="grow" />
-        <button v-if="keysOf(id).length" type="button" class="quiet" :aria-label="`${command(id).name}：清除`" @click="propose(id, [])">清除</button>
-        <button v-if="isCustom(id)" type="button" class="quiet" :aria-label="`${command(id).name}：恢復預設`" @click="propose(id, [...defaultsOf(id)])">預設</button>
+        <button
+          v-for="(_, at) in slots(id)" :key="at" type="button" class="key" :class="{ recording: isRecording(id, at), none: !keysOf(id)[at] }"
+          title="點一下，再按下新的按鍵" :aria-label="`${command(id).name}：${textOf(id, at)}`" @click="record(id, at)"
+        >{{ textOf(id, at) }}</button>
+        <button type="button" class="quiet" title="再加一個按鍵" :aria-label="`${command(id).name}：新增按鍵`" :disabled="!keysOf(id).length" @click="record(id, keysOf(id).length)">＋</button>
+        <button type="button" class="quiet" :aria-label="`${command(id).name}：清除`" :disabled="!keysOf(id).length" @click="propose(id, [])">清除</button>
+        <button type="button" class="quiet" :aria-label="`${command(id).name}：恢復預設`" :disabled="!isCustom(id)" @click="propose(id, [...defaultsOf(id)])">預設</button>
       </dd>
       <dd v-if="clash?.id === id" class="clash" role="alert">
-        <span v-for="t in clash.taken" :key="t.key">「{{ labelOf(t.key) }}」目前是「{{ command(t.by).name }}」。</span>
-        <button type="button" class="primary" @click="takeOver">改給「{{ command(id).name }}」</button>
+        <span v-for="t in clash.taken" :key="t.key">「{{ labelOf(t.key) }}」目前是「{{ command(t.by).name }}」在用。</span>
+        <button type="button" class="primary" @click="takeOver">改給這個</button>
         <button type="button" @click="clash = null">取消</button>
       </dd>
+      <dd v-if="note?.id === id" class="clash" role="alert">{{ note.text }}</dd>
     </template>
   </dl>
   <h3>滑鼠</h3>
   <dl class="mouse"><template v-for="[key, text] in MOUSE" :key="key"><dt>{{ key }}</dt><dd>{{ text }}</dd></template></dl>
-  <button type="button" class="reset" @click="resetAll">全部恢復預設</button>
 </template>

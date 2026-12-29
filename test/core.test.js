@@ -256,6 +256,14 @@ test('變速：人聲和伴奏用同一組位移，長度不同也可以', () =>
   assert.deepEqual(stretch([], SR, 0.5), []); assert.equal(stretch([new Float32Array(10)], SR, 0.5)[0].length, 20);
 });
 
+test('錄製按鍵：輸入法開著時用實體按鍵，沒開時和平常一樣', () => {
+  const rec = (key, code, more = {}) => keys.recorded({ type: 'keydown', key, code, keyCode: 0, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...more });
+  assert.deepEqual([rec('n', 'KeyN'), rec('?', 'Slash', { shiftKey: true }), rec(' ', 'Space')], ['N', 'Shift+/', 'Space']);
+  assert.equal(rec('a', 'KeyQ'), 'A'); // 沒開輸入法時照鍵盤配置，不看位置
+  for (const [code, want] of [['KeyN', 'N'], ['Digit7', '7'], ['Numpad7', '7'], ['NumpadAdd', 'Shift+='], ['Slash', '/'], ['Backslash', '\\'], ['Space', 'Space'], ['Enter', 'Enter'], ['ArrowUp', 'ArrowUp'], ['F12', 'F12'], ['Escape', 'Escape'], ['ShiftRight', 'modifier'], ['', null], ['LaunchMail', null]]) assert.equal(rec('Process', code, { keyCode: 229 }), want, code);
+  assert.equal(rec('Shift', 'ShiftLeft'), 'modifier'); assert.equal(rec('Tab', 'Tab'), 'Tab'); assert.equal(keys.isCombo(rec('Tab', 'Tab')), false); assert.equal(rec('Unidentified', ''), null);
+});
+
 /* ---------- 面板版面 ---------- */
 const AREA = { x: 0, y: 0, w: 1500, h: 850 }, WIDE = lay.defaultTree(1500, 850, 900);
 const near = (a, b, d = 1) => assert.ok(Math.abs(a - b) <= d, `${a} ${b}`);

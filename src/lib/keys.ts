@@ -24,6 +24,29 @@ export function comboOf(e: KeyPress): string | null {
 }
 const isKey = (key: string) => NAMED.test(key) || (/^[^\s\p{C}\p{Ll}]$/u.test(key) && !SHIFTED.has(key));
 
+// 實體按鍵對應的字。中文輸入法開著時 key 只會是 Process，或變成注音、全形符號，錄製時改看這個
+const PLAIN = new Map(Object.entries({
+  Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backquote: '`',
+  NumpadEnter: 'Enter', NumpadDecimal: '.', NumpadAdd: '+', NumpadSubtract: '-', NumpadMultiply: '*', NumpadDivide: '/',
+}));
+const keyOfCode = (code: string) => /^(?:Key|Digit|Numpad)([A-Z\d])$/.exec(code)?.[1] ?? PLAIN.get(code) ?? (NAMED.test(code) || code === 'Escape' || code === 'Tab' ? code : null);
+type Recording = KeyPress & { code: string; keyCode: number; type: string };
+const MODIFIER = /^(?:Control|Alt|Shift|Meta)(?:Left|Right)$/;
+
+// 錄製時按下的組合。還只有 Ctrl 之類時是 'modifier'，讀不出是哪個鍵時是 null；能不能指定另外用 isCombo 判斷
+export function recorded(e: Recording): string | null {
+  if (/^(?:Control|Alt|AltGraph|Shift|Meta)$/.test(e.key) || MODIFIER.test(e.code)) return 'modifier';
+  const ime = e.key === 'Process' || e.keyCode === 229;
+  const key = ime || /^[\u3000-\u312f\uff00-\uffef]$/.test(e.key) ? keyOfCode(e.code) : e.key;
+  if (!key || key === 'Unidentified') return null;
+  return comboOf({ key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey }) ?? key;
+}
+// 現在按住的 Ctrl、Alt、Shift。有些輸入法按下 Shift 的當下 shiftKey 還沒變，所以也看 code
+export function modifiersOf(e: Recording): string[] {
+  const down = (name: string) => e.type === 'keydown' && e.code.startsWith(name);
+  return [(e.ctrlKey || e.metaKey || down('Control')) && 'Ctrl', (e.altKey || down('Alt')) && 'Alt', (e.shiftKey || down('Shift')) && 'Shift'].filter((v) => typeof v === 'string');
+}
+
 // 使用者可以指定的組合。Esc 用來取消，不能指定
 export const isCombo = (v: unknown): v is string => typeof v === 'string' && isKey(parts(v)?.[4] ?? '');
 export const labelOf = (combo: string) => { const [, ctrl, alt, shift, key] = parts(combo)!; return [ctrl && 'Ctrl', alt && 'Alt', shift && 'Shift', LABELS[key!] ?? key].filter(Boolean).join('+'); };
