@@ -18,6 +18,7 @@ export const scrollLeft = ref(0);
 export interface Place { start_ms: number; end_ms: number; character: string }
 // 拖曳中的位置只放在這裡，放開才寫進專案，所以拖曳時清單和檢視欄完全不用更新
 export const preview = shallowRef<ReadonlyMap<string, Place> | null>(null);
+export const dragging = ref(false); // 正在拖曳台詞或播放點
 export const placeOf = (l: Line): Place => preview.value?.get(l.id) ?? l;
 
 export const xOf = (ms: number) => headWidth.value + ms / 1000 * scale.value;

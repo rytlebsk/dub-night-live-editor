@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue';
 import { useTimelinePointer } from '../../composables/useTimelinePointer';
-import { sortLines } from '../../core/core.js';
+import { clamp, sortLines } from '../../core/core.js';
 import { project } from '../../state/editor';
 import { addLine, split } from '../../state/lines';
 import { playing, positionMs } from '../../state/playback';
-import { ROW, box, fit, forgetWidth, headWidth, innerWidth, placeOf, resized, scale, scrollLeft, snap, viewWidth, xOf, zoom, zoomTo, zoomToSlider } from '../../state/timeline';
+import { ROW, box, fit, forgetWidth, headWidth, innerWidth, dragging, placeOf, resized, scale, scrollLeft, snap, viewWidth, xOf, zoom, zoomTo, zoomToSlider } from '../../state/timeline';
 import TimelineLane from './TimelineLane.vue';
 import WaveformCanvas from './WaveformCanvas.vue';
 
@@ -20,7 +20,7 @@ async function slide(e: Event) {
   input.value = String(zoom.value); // 短片段不能再放大時 zoom 一直是 0，Vue 不會重繪，要自己把滑桿拉回來
 }
 
-const { onPointerDown, dragging, snapAt } = useTimelinePointer();
+const { onPointerDown, snapAt } = useTimelinePointer();
 
 // 同一個角色重疊的台詞往下排
 const lanes = computed(() => {
@@ -51,10 +51,19 @@ watch(positionMs, () => {
   if (at > el.value.clientWidth - 30 || at < headWidth.value) el.value.scrollLeft = headX.value - headWidth.value - viewWidth.value * 0.1;
 });
 
+// 滾輪縮放；加 Shift 或觸控板左右滑是左右捲動；在角色名稱欄上是上下捲動
 function onWheel(e: WheelEvent) {
-  if (!e.ctrlKey) return;
+  const unit = [1, 100 / 3, 100][e.deltaMode] ?? 1; // 像素、行、頁都換算成「一格約 100」
+  const dx = e.deltaX * unit, dy = e.deltaY * unit;
+  if (e.shiftKey && !e.ctrlKey) {
+    e.preventDefault();
+    el.value!.scrollLeft += dx || dy;
+    return;
+  }
+  if (!e.ctrlKey && (Math.abs(dx) > Math.abs(dy) || (e.target as HTMLElement).closest('.hd'))) return; // 交給瀏覽器捲動
   e.preventDefault();
-  void zoomTo(scale.value * Math.exp(-e.deltaY / 400), e.clientX);
+  // 有些滑鼠一格就送出很大的值，限制每次的幅度
+  if (dy) void zoomTo(scale.value * Math.exp(-clamp(dy, -150, 150) / 400), e.clientX);
 }
 </script>
 

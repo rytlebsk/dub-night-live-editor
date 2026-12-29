@@ -307,6 +307,40 @@ test('很短的片段：寬視窗裡的時間軸仍占滿，縮放滑桿不會�
   const t = await timeline(); assert.ok(Math.abs(t.inner - t.outer) <= 1, `外框 ${t.outer}，內容 ${t.inner}`); untouched(t);
   assert.equal(t.zoom, 0); await page.locator('#fit').click(); assert.equal((await timeline()).zoom, 0);
 });
+const under = (x) => page.evaluate((px) => { // 滑鼠下的時間（秒），由 l1 的位置換算
+  const b = document.querySelector('.blk[data-id="l1"]').getBoundingClientRect(); return 1.2 + (px - b.left) / (b.width / 1.8);
+}, x);
+test('滾輪：波形和軌道上縮放、Shift 左右捲、名稱欄上下捲', async () => {
+  await page.setViewportSize({ width: 1500, height: 520 }); await open(); await page.waitForTimeout(600);
+  const tl = page.locator('#tl'), view = await tl.boundingBox(), left = () => tl.evaluate((el) => el.scrollLeft), wide = async () => (await box('l1')).width;
+  const wave = await page.locator('.lane.top canvas').boundingBox();
+  for (const [x, y] of [[view.x + 900, wave.y + 30], [view.x + 700, mid(await box('l2')).y]]) {
+    await page.mouse.move(x, y); const w = await wide(), at = await under(x);
+    for (let i = 0; i < 5; i++) await page.mouse.wheel(0, -100);
+    await until(wide, (v) => v > w * 2.5); assert.ok(Math.abs(await under(x) - at) < 0.05, `${at} → ${await under(x)}`);
+    await page.mouse.wheel(0, 100); await until(async () => (await under(x)) - at, (d) => Math.abs(d) < 0.05);
+  }
+  const from = await left(), w = await wide();
+  await page.keyboard.down('Shift'); await page.mouse.wheel(0, 100); await page.keyboard.up('Shift'); await until(left, (v) => Math.abs(v - from - 100) < 2);
+  await page.mouse.wheel(-60, 0); await until(left, (v) => Math.abs(v - from - 40) < 2); assert.equal(await wide(), w);
+  await page.mouse.move(view.x + 40, mid(await box('l2')).y); await page.mouse.wheel(0, 60); await until(() => tl.evaluate((el) => el.scrollTop), (v) => v > 0); assert.equal(await wide(), w);
+  // 以「行」計算的滾輪和像素的一格差不多
+  const by = (deltaY, deltaMode) => tl.evaluate((el, o) => { const before = document.querySelector('.blk').offsetWidth; el.dispatchEvent(new WheelEvent('wheel', { ...o, clientX: 700, bubbles: true, cancelable: true })); return new Promise((r) => { setTimeout(() => r(document.querySelector('.blk').offsetWidth / before), 50); }); }, { deltaY, deltaMode });
+  const px = await by(100, 0), line = await by(3, 1); assert.ok(px < 0.85 && Math.abs(px - line) < 0.03, `${px} ${line}`);
+});
+test('拖曳台詞途中滾輪縮放、捲動：台詞留在游標下，放開後位置正確', async () => {
+  await open(); await page.waitForTimeout(600); const b = await box('l1'), to = { x: mid(b).x + 300, y: mid(b).y };
+  await page.keyboard.down('Alt'); await page.mouse.move(mid(b).x, mid(b).y); await page.mouse.down(); await page.mouse.move(to.x, to.y, { steps: 5 });
+  const center = async () => mid(await box('l1')).x;
+  assert.ok(Math.abs(await center() - to.x) < 2);
+  for (let i = 0; i < 5; i++) await page.mouse.wheel(0, -100);
+  await until(async () => (await box('l1')).width, (w) => w > b.width * 2.5); await until(async () => Math.abs(await center() - to.x) < 3, true);
+  const zoomed = await time('l1');
+  await page.locator('#tl').evaluate((el) => { el.scrollLeft += 200; }); await until(() => time('l1'), (t) => t !== zoomed); await until(async () => Math.abs(await center() - to.x) < 3, true);
+  const last = await time('l1'); await page.mouse.up(); await page.keyboard.up('Alt'); await page.waitForTimeout(100);
+  assert.equal(await time('l1'), last); assert.ok(Math.abs(await center() - to.x) < 3);
+  await key('Control+z'); await until(() => time('l1'), '0:01.200 – 0:03.000'); assert.ok(await page.locator('#undo').isDisabled());
+});
 test('顯示縮放 100%、125%、150%、175%：顯示全長時不會出現橫捲軸', async () => {
   // 要用真的縮放參數和看得到的捲軸，模擬的 deviceScaleFactor 不會有小數寬度
   await Promise.all([1, 1.25, 1.5, 1.75].map(async (factor) => {

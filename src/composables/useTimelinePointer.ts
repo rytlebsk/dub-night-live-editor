@@ -1,16 +1,15 @@
-import { onBeforeUnmount, ref } from 'vue';
+import { onBeforeUnmount, ref, watch } from 'vue';
 import { LIMITS, clamp } from '../core/core.js';
 import { clickLine, commit, project, select, selection, state } from '../state/editor';
 import { addLine } from '../state/lines';
 import { nowMs, seek } from '../state/playback';
-import { box, msAt, preview, scale, snap, type Place } from '../state/timeline';
+import { box, dragging, msAt, preview, scale, snap, type Place } from '../state/timeline';
 
 const EDGE = 7, SNAP_PX = 7, DOUBLE_MS = 380;
 type Mode = 'move' | 'start_ms' | 'end_ms';
 
 // 時間軸的滑鼠操作：點空白處移動播放點、點兩下新增、拖曳台詞移動或改長度。
 export function useTimelinePointer() {
-  const dragging = ref(false);
   const snapAt = ref<number | null>(null); // 吸附到的時間，用來畫輔助線
   let last = { at: 0, x: 0, y: 0 };
   let untrack = () => {};
@@ -18,17 +17,26 @@ export function useTimelinePointer() {
 
   function track(move: (e: PointerEvent) => void, up: () => void) {
     dragging.value = true;
-    const stop = () => { untrack(); up(); };
+    let last: PointerEvent | null = null;
+    const follow = (e: PointerEvent) => { last = e; move(e); };
+    // 拖曳途中縮放或捲動，滑鼠沒動也要重算，台詞才會留在游標下
+    const again = () => { if (last) move(last); };
+    const unwatch = watch(scale, again, { flush: 'post' }), scroller = box.value;
+    const drop = (e: PointerEvent) => { if (last) move(e); untrack(); up(); };
+    const cancel = () => { untrack(); up(); };
     untrack = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', stop);
-      window.removeEventListener('pointercancel', stop);
+      window.removeEventListener('pointermove', follow);
+      window.removeEventListener('pointerup', drop);
+      window.removeEventListener('pointercancel', cancel);
+      scroller?.removeEventListener('scroll', again);
+      unwatch();
       dragging.value = false;
       untrack = () => {};
     };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', stop);
-    window.addEventListener('pointercancel', stop);
+    window.addEventListener('pointermove', follow);
+    window.addEventListener('pointerup', drop);
+    window.addEventListener('pointercancel', cancel);
+    scroller?.addEventListener('scroll', again);
   }
 
   function onPointerDown(e: PointerEvent) {
@@ -88,7 +96,7 @@ export function useTimelinePointer() {
     });
   }
 
-  return { onPointerDown, dragging, snapAt };
+  return { onPointerDown, snapAt };
 }
 
 // 找出離任一端最近、在容許距離內的時間點
