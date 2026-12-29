@@ -628,6 +628,20 @@ test('版面：隱藏影片聲音照播；隱藏的面板需要時會打開；�
   await showing('清單', true); await tab('檢查'); await showing('檢視欄', false); await page.locator('.finding button').first().click(); await tab('角色'); await page.getByRole('button', { name: '從畫面擷取頭像' }).first().click(); await page.locator('#dialog .crop').waitFor(); // 影片藏著也能擷取
   await key('Escape'); await page.locator('#layout').click(); await page.getByRole('button', { name: '恢復預設版面' }).click(); assert.deepEqual(await rects(), full_);
 });
+test('版面：隱藏的面板裡沒有任何東西看得見，再打開後恢復；播放線捲到名稱欄底下時不顯示', async () => {
+  await open(); await page.waitForTimeout(400); await seekTo(8000); await blk('l1').click();
+  const seen = (id) => panel(id).evaluate((el) => [el, ...el.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.height && getComputedStyle(e).visibility === 'visible'; }).map((e) => e.id || e.className || e.tagName));
+  const line = () => page.locator('#head').evaluate((e) => getComputedStyle(e).visibility);
+  assert.equal(await line(), 'visible');
+  for (const [id, name] of [['stage', '影片'], ['side', '清單'], ['inspector', '檢視欄'], ['timeline', '時間軸']]) {
+    const before = await seen(id); assert.ok(before.length > 5);
+    await showing(name, false); assert.deepEqual(await seen(id), [], name);
+    if (id === 'timeline') { await page.locator('#layout').evaluate((el) => el.blur()); const t = await secs(); await key(' '); await until(secs, (v) => v > t + 0.3); assert.deepEqual(await seen(id), []); await key(' '); }
+    await showing(name, true); assert.deepEqual(await seen(id), before, name);
+  }
+  await page.locator('#zoom').fill('60'); await page.locator('#tl').evaluate((el) => { el.scrollLeft = el.scrollWidth; }); await until(line, 'hidden');
+  await showing('時間軸', false); await showing('時間軸', true); assert.equal(await line(), 'hidden'); await page.locator('#fit').click(); await until(line, 'visible');
+});
 test('版面：720 以下用單欄，不套用也不改掉調整過的版面', async () => {
   await open(); await showing('檢視欄', false); await carry('timeline', 'side', 0.95, 0.5); const r = await rects(), keep = await layout();
   await page.setViewportSize({ width: 700, height: 900 }); await until(async () => Object.keys(await rects()).length, 4); const s = await rects(); for (const id of ['stage', 'side', 'inspector', 'timeline']) close(s[id].width, 700, 16); assert.ok(s.stage.y < s.side.y && s.side.y < s.inspector.y && s.inspector.y < s.timeline.y); close(s.timeline.height, 320);

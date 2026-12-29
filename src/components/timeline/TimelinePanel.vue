@@ -87,7 +87,7 @@ function onWheel(e: WheelEvent) {
         </div>
         <TimelineLane v-for="lane in lanes" :key="lane.character.id" v-bind="lane" />
         <div v-show="snapAt !== null" id="snapline" :style="{ left: `${xOf(snapAt ?? 0)}px` }" />
-        <div id="head" :style="{ left: `${headX}px`, visibility: headHidden ? 'hidden' : 'visible' }" />
+        <div id="head" :style="{ left: `${headX}px`, visibility: headHidden ? 'hidden' : undefined }" />
       </div>
     </div>
   </section>
