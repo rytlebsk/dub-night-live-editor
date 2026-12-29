@@ -39,7 +39,9 @@ const sync = (at: number) => { history.at = at; history.length = steps.length; h
 export const canUndo = computed(() => history.at > 0);
 export const canRedo = computed(() => history.at < history.length - 1);
 export const dirty = computed(() => state.project !== null && history.now !== history.saved);
-export const markSaved = (snapshot = history.now) => { history.saved = snapshot; };
+// 手動存檔後的修改要另起一步，才能復原到存檔時的樣子；自動存檔不打斷正在合併的那一步
+let sealed = '';
+export const markSaved = (snapshot = history.now, auto = false) => { history.saved = snapshot; if (!auto) sealed = snapshot; };
 
 export function snapshot() {
   const p = toRaw(state.project!);
@@ -67,7 +69,7 @@ export function close() { state.id = null; state.project = null; }
 export function commit(key: string | null = null) {
   const s = snapshot();
   if (s === history.now) return;
-  const merge = key !== null && key === lastKey && Date.now() - lastAt < 1200 && history.at > 0 && history.now !== history.saved;
+  const merge = key !== null && key === lastKey && Date.now() - lastAt < 1200 && history.at > 0 && history.now !== sealed;
   let at = history.at;
   steps.length = at + 1;
   if (merge) steps[at] = s;

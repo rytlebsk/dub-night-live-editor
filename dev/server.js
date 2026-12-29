@@ -46,7 +46,7 @@ function gameRunning() {
   });
 }
 
-export function createServer({ projectsDir, backupsDir, isGameRunning = gameRunning }) {
+export function createServer({ projectsDir, backupsDir, isGameRunning = gameRunning, autoBackupMs = 600000 }) {
   const dirOf = (id) => {
     if (!/^[\w-]{1,64}$/.test(id)) throw new HttpError(400, 'bad-id', '專案編號不正確');
     return path.join(projectsDir, id);
@@ -67,26 +67,38 @@ export function createServer({ projectsDir, backupsDir, isGameRunning = gameRunn
     await fs.writeFile(path.join(dir, name), text);
     const all = (await fs.readdir(dir)).filter((f) => f.endsWith('.json')).sort();
     for (const old of all.slice(0, Math.max(0, all.length - KEEP_BACKUPS))) await fs.unlink(path.join(dir, old));
-    return name;
+    return path.join(dir, name);
   }
 
   // 先備份再寫暫存檔、最後改名，寫到一半斷電也不會留下半個 project.json。
   // 同一個專案的寫入排隊進行，兩個分頁同時存檔時，後到的會看到版本已變。
   const queues = new Map();
-  function store(id, edited, base, force) {
+  // 每個專案最近一次備份的時間、內容和檔案，以及自動存檔最後寫入的版本
+  const notes = new Map();
+  function store(id, edited, { base, force, auto }) {
     const job = (queues.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
       const errors = structureErrors(edited);
       if (errors.length) throw new HttpError(400, 'invalid', errors.slice(0, 3).join('；'));
       const disk = await load(id);
       if (disk.hash !== base) throw new HttpError(409, 'changed', '這個專案在別的地方被改過了');
-      if (!force && await isGameRunning()) throw new HttpError(423, 'game-running', '遊戲正在執行');
+      const forced = force === true && auto !== true; // 自動存檔不能強制寫入
+      if (!forced && await isGameRunning()) throw new HttpError(423, 'game-running', '遊戲正在執行');
       const project = { ...overlay(disk.project, edited), editedAt: Date.now() };
       const text = JSON.stringify(project, null, 2);
-      await backup(id, disk.text);
+      // 自動存檔很頻繁，每次都備份會把舊備份擠掉。要覆蓋的是自動存檔自己剛寫的、而且不久前備份過，
+      // 或是同一個版本已經備份過（上次寫入失敗），才略過；手動存的和遊戲改的版本一定會備份。
+      let note = notes.get(id);
+      const recent = note && disk.hash === note.written && performance.now() - note.at < autoBackupMs;
+      if (!(auto === true && (recent || (note?.hash === disk.hash && await exists(note.file))))) {
+        note = { file: await backup(id, disk.text), hash: disk.hash, at: performance.now(), written: null };
+        notes.set(id, note);
+      }
       const file = path.join(dirOf(id), 'project.json');
       await fs.writeFile(`${file}.dnl-editor.tmp`, text);
       await fs.rename(`${file}.dnl-editor.tmp`, file);
-      return { project, hash: hashOf(text) };
+      const hash = hashOf(text);
+      note.written = auto === true ? hash : null;
+      return { project, hash };
     });
     queues.set(id, job);
     return job;
@@ -163,7 +175,7 @@ export function createServer({ projectsDir, backupsDir, isGameRunning = gameRunn
     if (is('GET', 'api', 'status')) return json({ projectsDir, found: await exists(projectsDir), gameRunning: await isGameRunning() });
     if (is('GET', 'api', 'projects')) return json(await list());
     if (is('GET', 'api', 'projects', null)) { const { project, hash } = await load(parts[2]); return json({ project, hash }); }
-    if (is('PUT', 'api', 'projects', null)) { const b = await body(); return json(await store(parts[2], b.project, b.base, b.force === true)); }
+    if (is('PUT', 'api', 'projects', null)) { const b = await body(); return json(await store(parts[2], b.project, b)); }
     if (is('GET', 'api', 'projects', null, 'thumb')) return sendFile(req, res, await thumb(parts[2]));
     if (is('POST', 'api', 'projects', null, 'portrait')) {
       await load(parts[2]);
@@ -193,7 +205,7 @@ export function createServer({ projectsDir, backupsDir, isGameRunning = gameRunn
       if (!/^[\w-]+\.json$/.test(parts[4])) throw new HttpError(400, 'bad-name', '備份名稱不正確');
       const text = await fs.readFile(path.join(backupsDir, parts[2], parts[4]), 'utf8').catch(() => { throw new HttpError(404, 'not-found', '找不到備份'); });
       const b = await body();
-      return json(await store(parts[2], JSON.parse(text), b.base, b.force === true));
+      return json(await store(parts[2], JSON.parse(text), { base: b.base, force: b.force }));
     }
     if (req.method === 'GET' && parts[0] === 'media' && (parts.length === 3 || (parts.length === 4 && parts[2] === 'portraits'))) {
       const name = parts.at(-1);

@@ -14,7 +14,7 @@ const original = {
   workshopId: '999',
 };
 
-async function setup(t, game = { on: false }) {
+async function setup(t, game = { on: false }, options = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'dnl-test-'));
   const projectsDir = path.join(root, 'editor-projects'), backupsDir = path.join(root, 'backups');
   await fs.mkdir(path.join(projectsDir, ID), { recursive: true });
@@ -22,7 +22,7 @@ async function setup(t, game = { on: false }) {
   await fs.writeFile(file, JSON.stringify(original, null, 2));
   await fs.writeFile(path.join(projectsDir, ID, 'video.webm'), '0123456789');
   await fs.writeFile(path.join(root, 'secret.json'), 'secret');
-  const server = createServer({ projectsDir, backupsDir, isGameRunning: async () => game.on });
+  const server = createServer({ projectsDir, backupsDir, isGameRunning: async () => game.on, ...options });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   t.after(async () => { server.closeAllConnections(); server.close(); await fs.rm(root, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -62,6 +62,38 @@ test('存檔：外部改過、遊戲開著、資料壞掉都不會寫入', async
   assert.equal((await put()).data.error, 'game-running');
   assert.deepEqual(await s.disk(), original);
   assert.equal((await put({ force: true })).status, 200);
+});
+
+// 連續存檔用：存一次、列出備份的標題（由舊到新）
+async function saver(s) {
+  let { hash, project } = (await s.send('GET', `/api/projects/${ID}`)).data;
+  const put = async (title, extra) => { const r = await s.send('PUT', `/api/projects/${ID}`, { base: hash, project: { ...project, title }, ...extra }); if (r.status === 200) hash = r.data.hash; return r; };
+  const kept = async () => (await s.send('GET', `/api/projects/${ID}/backups`)).data.map((b) => b.title).reverse();
+  const reload = async () => { ({ hash, project } = (await s.send('GET', `/api/projects/${ID}`)).data); };
+  return { put, kept, reload };
+}
+test('自動存檔：連續多次只備份一次，手動存的和外面改的版本一定有備份', async (t) => {
+  const s = await setup(t), { put, kept, reload } = await saver(s);
+  for (let i = 1; i <= 120; i++) assert.equal((await put(`自動${i}`, { auto: true })).status, 200);
+  assert.deepEqual(await kept(), ['舊標題']); assert.equal((await s.disk()).title, '自動120');
+  await put('手動', {}); assert.deepEqual(await kept(), ['舊標題', '自動120']);
+  await put('自動a', { auto: true }); await put('自動b', { auto: true }); assert.deepEqual(await kept(), ['舊標題', '自動120', '手動']);
+  await fs.writeFile(s.file, JSON.stringify({ ...await s.disk(), title: '遊戲改的' }, null, 2));
+  assert.equal((await put('自動c', { auto: true })).status, 409); assert.equal((await s.disk()).title, '遊戲改的');
+  await reload(); await put('自動d', { auto: true }); assert.deepEqual(await kept(), ['舊標題', '自動120', '手動', '遊戲改的']);
+});
+test('自動存檔：隔一段時間會再備份；寫入失敗不會重複備份同一版', async (t) => {
+  const s = await setup(t, undefined, { autoBackupMs: 60 }), { put, kept } = await saver(s);
+  await put('自動1', { auto: true }); await new Promise((r) => { setTimeout(r, 90); }); await put('自動2', { auto: true }); assert.deepEqual(await kept(), ['舊標題', '自動1']);
+  await put('手動', {}); const temp = `${s.file}.dnl-editor.tmp`; await fs.mkdir(temp); // 擋住寫入
+  for (let i = 0; i < 5; i++) assert.equal((await put('寫不進去', { auto: true })).status, 500);
+  assert.deepEqual(await kept(), ['舊標題', '自動1', '自動2', '手動']); await fs.rmdir(temp);
+  await fs.rm(path.join(s.backupsDir, ID), { recursive: true }); await put('自動3', { auto: true }); assert.deepEqual(await kept(), ['手動']); // 備份被刪掉就再留一份
+});
+test('自動存檔：遊戲開著時不寫入，帶 force 也不行', async (t) => {
+  const s = await setup(t, { on: true }), { put, kept } = await saver(s);
+  for (const extra of [{ auto: true }, { auto: true, force: true }]) assert.equal((await put('自動', extra)).data.error, 'game-running');
+  assert.deepEqual(await s.disk(), original); assert.deepEqual(await kept(), []);
 });
 
 test('兩個分頁同時存檔，只有一個成功', async (t) => {

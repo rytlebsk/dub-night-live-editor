@@ -54,6 +54,10 @@ impl From<std::io::Error> for Fail {
     }
 }
 
+/// 每個專案最近一次備份的檔案、內容和時間，以及自動存檔最後寫入的版本
+#[derive(Clone)]
+struct Note { file: PathBuf, hash: String, at: Instant, written: Option<String> }
+
 struct Project { text: String, data: Value, hash: String }
 
 pub struct Api {
@@ -62,6 +66,9 @@ pub struct Api {
     /// 畫面的靜態檔：給 `index.html` 這樣的相對路徑，沒有就回傳 None
     pub ui: Box<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>,
     pub game_running: Box<dyn Fn() -> bool + Send + Sync>,
+    /// 自動存檔覆蓋自己寫的版本時，隔這麼久才再備份一次
+    pub auto_backup: Duration,
+    notes: Mutex<HashMap<String, Note>>,
     queues: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     writing: AtomicUsize,
 }
@@ -73,7 +80,7 @@ impl Api {
         ui: impl Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'static,
         game_running: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Self {
-        Self { projects, backups, ui: Box::new(ui), game_running: Box::new(game_running), queues: Default::default(), writing: Default::default() }
+        Self { projects, backups, ui: Box::new(ui), game_running: Box::new(game_running), auto_backup: Duration::from_secs(600), notes: Default::default(), queues: Default::default(), writing: Default::default() }
     }
 
     /// 關閉前等手上的寫入做完，最多等 limit。
@@ -116,7 +123,7 @@ impl Api {
             ("GET", ["api", "projects", id]) => { let p = self.load(id)?; ok(json!({ "project": p.data, "hash": p.hash })) }
             ("PUT", ["api", "projects", id]) => {
                 let b = body(req, 5_000_000)?;
-                self.store(id, b.get("project").unwrap_or(&Value::Null), &b)
+                self.store(id, b.get("project").unwrap_or(&Value::Null), &b, b.get("auto") == Some(&Value::Bool(true)))
             }
             ("GET", ["api", "projects", id, "thumb"]) => send_file(req, &self.thumb(id)?),
             ("POST", ["api", "projects", id, "portrait"]) => {
@@ -136,7 +143,7 @@ impl Api {
                 let Ok(bytes) = fs::read(self.backups.join(id).join(name)) else { return fail(404, "not-found", "找不到備份") };
                 let b = body(req, 5_000_000)?;
                 match json::parse(&String::from_utf8_lossy(&bytes)) {
-                    Ok(project) => self.store(id, &project, &b),
+                    Ok(project) => self.store(id, &project, &b, false),
                     Err(_) => fail(500, "server", "這份備份不是有效的 JSON"),
                 }
             }
@@ -175,36 +182,51 @@ impl Api {
         }
     }
 
-    fn backup(&self, id: &str, text: &str) -> Result<()> {
+    fn backup(&self, id: &str, text: &str) -> Result<PathBuf> {
         let dir = self.backups.join(id);
         fs::create_dir_all(&dir)?;
-        fs::write(dir.join(format!("{}.json", stamp(now_ms()))), text)?;
+        let file = dir.join(format!("{}.json", stamp(now_ms())));
+        fs::write(&file, text)?;
         let all = json_names(&dir);
         for old in &all[..all.len().saturating_sub(KEEP_BACKUPS)] { fs::remove_file(dir.join(old))?; }
-        Ok(())
+        Ok(file)
     }
 
     // 先備份再寫暫存檔、最後改名，寫到一半斷電也不會留下半個 project.json。
     // 同一個專案的寫入排隊進行，後到的會看到版本已變。
-    fn store(&self, id: &str, edited: &Value, options: &Value) -> Result<Response> {
+    fn store(&self, id: &str, edited: &Value, options: &Value, auto: bool) -> Result<Response> {
         let queue = self.queues.lock().unwrap_or_else(PoisonError::into_inner).entry(id.into()).or_default().clone();
         let _turn = queue.lock().unwrap_or_else(PoisonError::into_inner);
         let errors = structure_errors(edited);
         if !errors.is_empty() { return fail(400, "invalid", errors[..errors.len().min(3)].join("；")); }
         let disk = self.load(id)?;
         if options.get("base").and_then(Value::as_str) != Some(&disk.hash) { return fail(409, "changed", "這個專案在別的地方被改過了"); }
-        if options.get("force") != Some(&Value::Bool(true)) && (self.game_running)() { return fail(423, "game-running", "遊戲正在執行"); }
+        let force = options.get("force") == Some(&Value::Bool(true)) && !auto; // 自動存檔不能強制寫入
+        if !force && (self.game_running)() { return fail(423, "game-running", "遊戲正在執行"); }
         let mut project = overlay(disk.data.as_object().unwrap_or(&Map::new()), edited);
         project.insert("editedAt".into(), now_ms().into());
         let project = Value::Object(project);
         let text = json::pretty(&project);
-        self.backup(id, &disk.text)?;
+        // 自動存檔很頻繁，每次都備份會把舊備份擠掉。要覆蓋的是自動存檔自己剛寫的、而且不久前備份過，
+        // 或是同一個版本已經備份過（上次寫入失敗），才略過；手動存的和遊戲改的版本一定會備份。
+        let known = self.notes().get(id).cloned().filter(|n| auto
+            && ((n.written.as_ref() == Some(&disk.hash) && n.at.elapsed() < self.auto_backup) || (n.hash == disk.hash && n.file.exists())));
+        let mut note = match known {
+            Some(n) => n,
+            None => Note { file: self.backup(id, &disk.text)?, hash: disk.hash, at: Instant::now(), written: None },
+        };
+        self.notes().insert(id.into(), note.clone());
         let file = self.dir_of(id)?.join("project.json");
         let temp = file.with_file_name("project.json.dnl-editor.tmp");
         fs::write(&temp, &text)?;
         fs::rename(&temp, &file)?;
-        ok(json!({ "project": project, "hash": hash_of(&text) }))
+        let hash = hash_of(&text);
+        note.written = auto.then(|| hash.clone());
+        self.notes().insert(id.into(), note);
+        ok(json!({ "project": project, "hash": hash }))
     }
+
+    fn notes(&self) -> std::sync::MutexGuard<'_, HashMap<String, Note>> { self.notes.lock().unwrap_or_else(PoisonError::into_inner) }
 
     fn list(&self) -> Value {
         let mut out = vec![];

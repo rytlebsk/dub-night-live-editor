@@ -283,9 +283,9 @@ test('自訂快捷鍵：打字時單鍵不觸發，含 Ctrl 的才觸發；輸�
   await key('Escape'); await page.evaluate(() => { for (const o of [{ key: 'n', isComposing: true }, { key: 'Process', keyCode: 229 }, { key: 'n', keyCode: 229 }]) window.dispatchEvent(new KeyboardEvent('keydown', o)); }); assert.equal(await count(), 12);
 });
 test('設定壞掉或有不認得的值時，那一項用預設值', async () => {
-  for (const raw of ['{', '5', '{"keys":5}', '{"keys":{"add":["Escape"],"split":"K","merge":["K"],"nope":["N"],"undo":["n"]},"later":{"x":1}}']) {
+  for (const raw of ['{', '5', '{"keys":5}', '{"autosave":2,"keys":{"add":["Escape"],"split":"K","merge":["K"],"nope":["N"],"undo":["n"]},"later":{"x":1}}']) {
     await page.goto(URL_); await page.evaluate((v) => localStorage.setItem('dnl-settings', v), raw); await page.goto('about:blank');
-    await open(); await key('n'); await until(count, 12); assert.equal(await page.locator('#undo').getAttribute('title'), 'Ctrl+Z');
+    await open(); await key('n'); await until(count, 12); assert.equal(await page.locator('#undo').getAttribute('title'), 'Ctrl+Z'); assert.equal(await page.locator('#autosave').inputValue(), '3');
   }
   await key('Escape'); await openKeys(); assert.deepEqual(await keysShown('merge'), ['K']); await bind('merge').getByRole('button', { name: '恢復預設' }).click();
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('dnl-settings')).later), { x: 1 }); // 新版的項目原樣留著
@@ -635,6 +635,72 @@ for (const [choice, text] of [['載入新版本，放棄我的修改', '別人�
     await until(() => row('l1').locator('input').inputValue(), text); await until(() => page.locator('#save-state').textContent(), '已存檔'); assert.equal((await disk()).lines[0].text, text);
   });
 }
+// 自動存檔。時間用假的時鐘快轉；auto 記下每次自動存檔的內容，answer 可以改掉後端的回答
+const autosaves = async (answer = () => null) => {
+  const sent = [];
+  await page.clock.install();
+  await page.route('**/api/status', (r) => { const a = answer(); return a ? r.fulfill({ json: { projectsDir: '', found: true, gameRunning: a.status === 423 } }) : r.fulfill({ json: { projectsDir: '', found: true, gameRunning: false } }); });
+  await page.route('**/api/projects/*', async (r) => {
+    if (r.request().method() !== 'PUT') return r.continue();
+    const body = r.request().postDataJSON(); if (!body.auto) return r.continue();
+    sent.push(body); const a = answer(); return a ? r.fulfill(a) : r.continue();
+  });
+  return sent;
+};
+const GAME = { status: 423, json: { error: 'game-running', message: '遊戲正在執行' } };
+const status = () => page.locator('#save-state').textContent();
+const forward = async (sec) => { await page.clock.fastForward(sec * 1000); await page.waitForTimeout(120); };
+const gameOff = async () => !(await (await fetch(`${URL_}api/status`)).json()).gameRunning;
+test('自動存檔：時間到才存，不影響復原、選取、游標和輸入中的文字', async (t) => {
+  if (!await gameOff()) return t.skip('遊戲正在執行');
+  const sent = await autosaves(); await open(); assert.equal(await page.locator('#autosave').inputValue(), '3');
+  await forward(400); assert.equal(sent.length, 0); // 沒有修改就不存
+  const input = row('l1').locator('input'); await input.focus(); await key('End'); await page.keyboard.type('甲'); await forward(170); assert.equal(sent.length, 0); assert.equal(await status(), '有修改還沒存檔');
+  await key('ArrowLeft'); await forward(12); await until(status, (s) => /^已自動存檔 \d\d:\d\d$/.test(s)); assert.equal((await disk()).lines[0].text, '等等我們！甲');
+  assert.equal(sent.length, 1); assert.ok(!('force' in sent[0]) || sent[0].force === false); assert.equal(await page.locator('#toasts div').count(), 0);
+  assert.deepEqual(await input.evaluate((el) => [document.activeElement === el, el.selectionStart, el.value]), [true, 5, '等等我們！甲']); assert.deepEqual(await on(), ['l1']);
+  assert.ok(await page.locator('#undo').isEnabled()); await key('Escape'); await key('Control+z'); assert.equal(await input.inputValue(), '等等我們！'); assert.equal(await status(), '有修改還沒存檔');
+  await page.locator('#autosave').selectOption('1'); await forward(62); await until(status, (s) => s.startsWith('已自動存檔')); assert.equal(sent.length, 2); // 改了立刻生效
+  await page.locator('#autosave').selectOption('0'); await input.fill('乙'); await forward(3600); assert.equal(sent.length, 2); assert.equal(await status(), '有修改還沒存檔');
+  await page.goto('about:blank').catch(() => {});
+});
+test('自動存檔：剛好存檔時正在打字，復原仍是一步', async (t) => {
+  if (!await gameOff()) return t.skip('遊戲正在執行');
+  await autosaves(); await open(); await page.locator('#autosave').selectOption('1'); await row('l2').locator('input').fill('先改'); await page.clock.fastForward(59500);
+  const input = row('l1').locator('input'); await input.focus(); await key('End'); await page.keyboard.type('一'); await until(status, (s) => s.startsWith('已自動存檔')); await page.keyboard.type('二');
+  await key('Escape'); await key('Control+z'); assert.equal(await input.inputValue(), '等等我們！'); assert.equal(await row('l2').locator('input').inputValue(), '先改');
+});
+test('自動存檔：拖曳中、對話框開著時延後', async (t) => {
+  if (!await gameOff()) return t.skip('遊戲正在執行');
+  const sent = await autosaves(); await open(); await row('l1').locator('input').fill('改'); await openKeys(); await forward(200); assert.equal(sent.length, 0);
+  await closeDialog(); await forward(2); await until(() => sent.length, 1); await until(status, (s) => s.startsWith('已自動存檔'));
+  await row('l1').locator('input').fill('再改'); const b = mid(await box('l3')); await page.mouse.move(b.x, b.y); await page.mouse.down(); await page.mouse.move(b.x + 30, b.y, { steps: 3 }); await forward(200); assert.equal(sent.length, 1);
+  await page.mouse.up(); await forward(2); await until(() => sent.length, 2);
+});
+test('自動存檔：遊戲執行中不寫入、不跳視窗，關閉後自動恢復', async (t) => {
+  if (!await gameOff()) return t.skip('遊戲正在執行');
+  let game = true; const before = await disk(), sent = await autosaves(() => (game ? GAME : null)); await open(); await row('l1').locator('input').fill('改');
+  await forward(182); await until(status, '遊戲執行中，暫停自動存檔'); await forward(600); await forward(600);
+  assert.equal(sent.length, 1); assert.ok(!sent[0].force); assert.equal(await page.locator('#dialog').evaluate((d) => d.open), false); assert.deepEqual(await disk(), before);
+  game = false; await forward(6); await until(status, (s) => s.startsWith('已自動存檔')); assert.equal((await disk()).lines[0].text, '改'); assert.ok(sent.every((x) => !x.force));
+});
+test('自動存檔：專案在別處被改過時停止，手動存檔照原本的方式處理', async (t) => {
+  if (!await gameOff()) return t.skip('遊戲正在執行');
+  const sent = await autosaves(); await open(); await row('l1').locator('input').fill('我改的');
+  const p = await disk(); p.lines[0].text = '別人改的'; await fs.writeFile(projectFile('demo'), JSON.stringify(p));
+  await forward(182); await until(status, '專案在別處被改過，已停止自動存檔'); await row('l2').locator('input').fill('繼續改'); await forward(900); await forward(900); assert.equal(sent.length, 1); assert.equal((await disk()).lines[0].text, '別人改的');
+  await page.locator('#save').click(); await dlg('用我的版本覆蓋').click(); await toast('已存檔'); await until(status, '已存檔'); assert.equal((await disk()).lines[0].text, '我改的');
+  await row('l1').locator('input').fill('之後'); await forward(182); await until(status, (s) => s.startsWith('已自動存檔')); // 恢復自動存檔
+});
+test('自動存檔：其他錯誤顯示在狀態，下次時間到再試；存檔途中手動存檔不會衝突', async (t) => {
+  if (!await gameOff()) return t.skip('遊戲正在執行');
+  let bad = true; const sent = await autosaves(() => (bad ? { status: 500, json: { error: 'server', message: '磁碟滿了' } } : null)); await open(); await row('l1').locator('input').fill('改');
+  await forward(182); await until(status, '自動存檔失敗：磁碟滿了'); await forward(100); assert.equal(sent.length, 1); bad = false; await forward(90); await until(status, (s) => s.startsWith('已自動存檔')); assert.equal(sent.length, 2);
+  let go; const gate = new Promise((r) => { go = r; }); let slow = false;
+  await page.route('**/api/projects/*', async (r) => { if (r.request().method() === 'PUT' && r.request().postDataJSON().auto) { slow = true; await gate; } return r.fallback(); });
+  await row('l1').locator('input').fill('自動存這個'); await forward(182); await until(() => slow, true); await row('l1').locator('input').fill('手動存這個'); await key('Control+s'); await page.waitForTimeout(100); go();
+  await toast('已存檔'); await until(status, '已存檔'); assert.equal((await disk()).lines[0].text, '手動存這個'); assert.equal(await page.locator('#dialog').evaluate((d) => d.open), false);
+});
 test('其他存檔錯誤會顯示原因', async () => {
   await page.route('**/api/projects/*', (r) => (r.request().method() === 'PUT' ? r.abort() : r.continue()));
   await open(); await row('l1').locator('input').fill('改'); await page.locator('#save').click(); await page.getByText('連不上編輯器的伺服器').waitFor(); await dlg('關閉').click(); assert.equal(await page.locator('#save-state').textContent(), '有修改還沒存檔');

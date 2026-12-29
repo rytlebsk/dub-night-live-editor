@@ -1,6 +1,7 @@
 import { nextTick, ref } from 'vue';
 import BackupsDialog from '../components/dialogs/BackupsDialog.vue';
 import { api, codeOf, messageOf, type Backup, type ProjectSummary, type Status } from '../lib/api';
+import { hold, restart } from './autosave';
 import { CANCEL, ask, openDialog } from './dialogs';
 import { adopt, close, dirty, markSaved, snapshot, state, view } from './editor';
 import { loadAudio, stop } from './playback';
@@ -39,15 +40,16 @@ export async function openProject(id: string) {
 }
 
 /* ---------- 存檔 ---------- */
-export async function save(force = false): Promise<boolean> {
+export const save = (force = false): Promise<boolean> => hold(() => store(force));
+async function store(force: boolean): Promise<boolean> {
   const id = state.id;
   if (!id || !state.project || state.saving) return false;
   if (!dirty.value && !force) { toast('沒有需要存的修改'); return true; }
   state.saving = true;
   const sent = snapshot();
   try {
-    const { hash } = await api.save(id, state.hash, state.project, force);
-    if (state.id === id) { state.hash = hash; markSaved(sent); }
+    const { hash } = await api.save(id, state.hash, state.project, { force });
+    if (state.id === id) { state.hash = hash; markSaved(sent); restart(); }
     toast('已存檔，存檔前的版本在「備份」裡');
     return true;
   } catch (e) {
@@ -72,7 +74,8 @@ async function resolveConflict(id: string, force: boolean): Promise<boolean> {
   return save(force);
 }
 
-export async function leave() {
+export const leave = () => hold(askLeave);
+async function askLeave() {
   if (dirty.value) {
     const go = await ask<'drop' | 'save'>('有修改還沒存檔', '要先存檔再回到專案清單嗎？',
       [CANCEL, { label: '不存檔', value: 'drop' }, { label: '存檔', value: 'save', primary: true }]);
@@ -82,7 +85,8 @@ export async function leave() {
 }
 
 /* ---------- 備份 ---------- */
-export async function browseBackups() {
+export const browseBackups = () => hold(pickBackup);
+async function pickBackup() {
   const id = state.id!;
   try {
     const pick = await openDialog<Backup>(BackupsDialog, { list: await api.backups(id) });

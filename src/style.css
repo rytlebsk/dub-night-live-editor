@@ -45,7 +45,9 @@ label.check { display: inline-flex; align-items: center; gap: 6px; cursor: point
 #editor { height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(200px, 40vh); }
 .bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .bar h1 { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-#save-state { color: var(--dim); font-size: 13px; white-space: nowrap; }
+#save-state { color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 6em; }
+.auto { color: var(--dim); font-size: 13px; white-space: nowrap; }
+.auto select { padding: 2px 6px; }
 .work { display: grid; grid-template-columns: minmax(300px, 36%) minmax(0, 1fr) 280px; min-height: 0; }
 .stage { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; background: #0d0e10; }
 .screen { position: relative; min-height: 0; }

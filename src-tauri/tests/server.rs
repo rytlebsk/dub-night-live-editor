@@ -95,6 +95,66 @@ fn 存檔_外部改過_遊戲開著_資料壞掉都不會寫入() {
     assert_eq!(s.put(hash, project, true).0, 200);
 }
 
+impl Setup {
+    /// 依硬碟上目前的版本存一次，回傳狀態
+    fn save(&self, title: &str, options: Value) -> u16 {
+        let now = self.project();
+        self.send("PUT", &format!("/api/projects/{ID}"), &with(json!({ "base": now["hash"], "project": with(now["project"].clone(), json!({ "title": title })) }), options)).0
+    }
+    /// 備份的標題，由舊到新
+    fn kept(&self) -> Vec<String> {
+        let list = self.get(&format!("/api/projects/{ID}/backups"));
+        list.as_array().unwrap().iter().rev().map(|b| b["title"].as_str().unwrap().to_owned()).collect()
+    }
+}
+
+#[test]
+fn 自動存檔_連續多次只備份一次_手動存的和外面改的版本一定有備份() {
+    let s = setup();
+    let auto = json!({ "auto": true });
+    let old = s.project()["hash"].clone();
+    for i in 1..=120 { assert_eq!(s.save(&format!("自動{i}"), auto.clone()), 200); }
+    assert_eq!((s.kept(), &s.disk()["title"]), (vec!["舊標題".to_owned()], &json!("自動120")));
+    s.save("手動", json!({}));
+    assert_eq!(s.kept(), ["舊標題", "自動120"]);
+    s.save("自動a", auto.clone());
+    s.save("自動b", auto.clone());
+    assert_eq!(s.kept(), ["舊標題", "自動120", "手動"]);
+    fs::write(&s.file, json::pretty(&with(s.disk(), json!({ "title": "遊戲改的" })))).unwrap();
+    assert_eq!(s.save("過期", with(auto.clone(), json!({ "base": old }))), 409);
+    assert_eq!(s.disk()["title"], "遊戲改的");
+    s.save("自動d", auto);
+    assert_eq!(s.kept(), ["舊標題", "自動120", "手動", "遊戲改的"]);
+}
+
+#[test]
+fn 自動存檔_隔一段時間會再備份_寫入失敗不會重複備份同一版() {
+    let mut s = setup();
+    s.api.auto_backup = std::time::Duration::from_millis(60);
+    let auto = json!({ "auto": true });
+    s.save("自動1", auto.clone());
+    thread::sleep(std::time::Duration::from_millis(90));
+    s.save("自動2", auto.clone());
+    assert_eq!(s.kept(), ["舊標題", "自動1"]);
+    s.save("手動", json!({}));
+    let temp = s.file.with_file_name("project.json.dnl-editor.tmp");
+    fs::create_dir(&temp).unwrap(); // 擋住寫入
+    for _ in 0..5 { assert_eq!(s.save("寫不進去", auto.clone()), 500); }
+    assert_eq!(s.kept(), ["舊標題", "自動1", "自動2", "手動"]);
+    fs::remove_dir(&temp).unwrap();
+    fs::remove_dir_all(s.backups.join(ID)).unwrap();
+    s.save("自動3", auto);
+    assert_eq!(s.kept(), ["手動"]); // 備份被刪掉就再留一份
+}
+
+#[test]
+fn 自動存檔_遊戲開著時不寫入_帶_force_也不行() {
+    let s = setup();
+    s.game.store(true, Ordering::SeqCst);
+    for options in [json!({ "auto": true }), json!({ "auto": true, "force": true })] { assert_eq!(s.save("自動", options), 423); }
+    assert_eq!((s.disk(), s.kept().len()), (original(), 0));
+}
+
 #[test]
 fn 兩邊同時存檔_只有一個成功() {
     let s = setup();
