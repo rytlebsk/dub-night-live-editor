@@ -7,6 +7,7 @@ import { parseLayout, type Layout } from '../lib/layout';
 export interface Settings {
   keys: Record<string, string[]>; // 只記使用者改過的指令
   autosave: number; // 幾分鐘自動存檔一次，0 是關閉
+  typeAfterAdd: boolean; // 新增台詞後直接輸入文字
   layout: Layout; // 面板的排法
 }
 
@@ -17,6 +18,7 @@ const PARSERS: Parsers = {
   keys: (raw) => Object.fromEntries(Object.entries(isObject(raw) ? raw : {})
     .filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every((k) => isCombo(k) || (k === 'Escape' && e[0] === 'deselect')))),
   autosave: (raw) => (AUTOSAVE_MINUTES.includes(raw as number) ? raw as number : 3),
+  typeAfterAdd: (raw) => raw !== false,
   layout: parseLayout,
 };
 

@@ -7,9 +7,10 @@ import ReplaceDialog from '../components/dialogs/ReplaceDialog.vue';
 import { downloadText } from '../lib/files';
 import { hint } from './commands';
 import { CANCEL, ask, openDialog } from './dialogs';
-import { commit, draft, project, selected, state } from './editor';
+import { commit, draft, project, select, selected, state } from './editor';
 import { reveal as revealPanel } from './panels';
 import { isPlaying, isWaiting, loop, nowMs, play, stop } from './playback';
+import { settings } from './settings';
 import { reveal } from './timeline';
 import { toast } from './toasts';
 
@@ -26,6 +27,13 @@ export function addLine(ms = nowMs(), character = selected.value[0]?.character) 
   if (full()) return;
   const line = core.newLine(project.value, ms, character);
   project.value.lines.push(line);
+  if (!settings.typeAfterAdd) { // 只選取，可以接著新增或播放
+    select([line.id]);
+    commit();
+    const at = document.activeElement;
+    if (at instanceof HTMLButtonElement) at.blur(); // 焦點留在按鈕上的話，空白鍵會變成再按一次
+    return;
+  }
   state.sel = [line.id]; state.anchor = line.id; state.tab = 'lines';
   commit();
   revealPanel('inspector'); // 新增後要能直接打字

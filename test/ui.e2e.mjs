@@ -263,6 +263,21 @@ test('設定：兩頁大小一樣、鍵盤換頁、立刻生效並記住；專�
   await key('Escape'); await key('?'); await until(now, '快捷鍵'); await closeDialog(); // 先離開輸入框
   await page.setViewportSize({ width: 700, height: 480 }); await openKeys(); const small = await size(); assert.ok(small.y >= 0 && small.y + small.height <= 480); assert.ok(await dlg('關閉').isVisible()); await closeDialog();
 });
+test('新增台詞後直接輸入文字：開和關 × 按 N、按鈕、點兩下', async () => {
+  await open(); await page.waitForTimeout(600); const c2 = await page.locator('.lane[data-char="c2"]').boundingBox(), l2 = await box('l2');
+  const ways = { N: () => key('n'), 按鈕: () => page.locator('#add').click(), 點兩下: async () => { await page.waitForTimeout(450); await page.mouse.dblclick(l2.x - 60, c2.y + 15); } };
+  const typing = () => page.evaluate(() => document.activeElement === document.querySelector('#inspector textarea')), clean = async () => { await key('Escape'); await key('Escape'); while (await count() > 11) await key('Control+z'); };
+  for (const [name, add] of Object.entries(ways)) { await showing('檢視欄', false); await page.locator('#layout').evaluate((el) => el.blur()); await add(); await until(count, 12); assert.ok(await until(typing, true), name); assert.ok('inspector' in await rects()); await clean(); }
+  await openSettings(); assert.ok(await page.locator('#type-after-add').isChecked()); await page.getByText('新增台詞後直接輸入文字').click(); assert.ok(!await page.locator('#type-after-add').isChecked()); await closeDialog();
+  await page.goto('about:blank'); await open(); await page.waitForTimeout(600); // 重開後沿用
+  await showing('檢視欄', false); await page.locator('#layout').evaluate((el) => el.blur()); await tab('角色');
+  for (const [name, add] of Object.entries(ways)) {
+    await add(); await until(count, 12); const first = await on(); assert.equal(first.length, 1); assert.ok(!['l1', 'l2'].includes(first[0]));
+    if (name !== '點兩下') { await add(); await until(count, 13); assert.notDeepEqual(await on(), first); }
+    await page.waitForTimeout(60); assert.equal(await page.evaluate(() => document.activeElement === document.body), true, name); assert.ok(!('inspector' in await rects())); assert.equal(await page.locator('#tabs [aria-selected=true]').textContent(), '角色 3');
+    const n = await count(); await key(' '); await until(() => page.locator('#play').textContent(), '暫停'); await key(' '); assert.equal(await count(), n); await clean();
+  }
+});
 test('舊的自訂按鍵保留；已經用掉 Ctrl+, 的人，設定讓出來', async () => {
   await page.goto(URL_); await page.evaluate(() => localStorage.setItem('dnl-settings', JSON.stringify({ version: 1, keys: { add: ['Ctrl+,'], help: ['F1'] } }))); await page.goto('about:blank');
   await open(); assert.equal(await page.locator('#settings').getAttribute('title'), null); await key('Control+,'); await until(count, 12); await key('Escape'); await key('F1'); await page.locator('#dialog dl.keys').waitFor(); assert.deepEqual([await keysShown('add'), await keysShown('settings')], [['Ctrl+,'], []]);
