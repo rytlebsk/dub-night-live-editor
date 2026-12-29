@@ -23,6 +23,6 @@ const now = computed(() => new Set(activeLines.value.map((l) => l.id)));
   </div>
   <div class="list">
     <LineRow v-for="l in sorted" :key="l.id" :line="l" :on="selection.has(l.id)" :now="now.has(l.id)" />
-    <div v-if="!sorted.length" class="empty">{{ cues.length ? '還沒有台詞。可以從影片字幕建立，再逐句修改。' : '還沒有台詞。在下方時間軸的角色列上點兩下就能新增。' }}</div>
+    <div v-if="!sorted.length" class="empty">{{ cues.length ? '還沒有台詞。可以從影片字幕建立，再逐句修改。' : '還沒有台詞。在時間軸的角色列上點兩下就能新增。' }}</div>
   </div>
 </template>

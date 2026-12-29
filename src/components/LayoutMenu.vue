@@ -1,0 +1,24 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
+import { PANELS } from '../lib/layout';
+import { PANEL_NAMES, hidden, resetLayout, toggle } from '../state/panels';
+
+const open = ref(false), el = useTemplateRef('el');
+const outside = (e: PointerEvent) => { if (!el.value?.contains(e.target as Node)) open.value = false; };
+onMounted(() => window.addEventListener('pointerdown', outside, true));
+onBeforeUnmount(() => window.removeEventListener('pointerdown', outside, true));
+// 選單開著時，Esc 只關選單，不取消選取
+function escape(e: KeyboardEvent) { if (open.value) { e.stopPropagation(); open.value = false; } }
+</script>
+
+<template>
+  <div ref="el" class="menu" @keydown.esc="escape">
+    <button id="layout" class="quiet" :aria-expanded="open" @click="open = !open">版面</button>
+    <div v-if="open" class="menu-list">
+      <label v-for="id in PANELS" :key="id" class="check">
+        <input type="checkbox" :checked="!hidden.has(id)" :disabled="!hidden.has(id) && hidden.size === PANELS.length - 1" @change="toggle(id, ($event.target as HTMLInputElement).checked)"> {{ PANEL_NAMES[id] }}
+      </label>
+      <button @click="resetLayout">恢復預設版面</button>
+    </div>
+  </div>
+</template>

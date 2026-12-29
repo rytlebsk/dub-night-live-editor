@@ -137,6 +137,15 @@ try:
     now = page.js("[document.getElementById('clock').textContent,document.getElementById('video').currentTime,document.getElementById('play').textContent,document.getElementById('caption').textContent]")
     ok('播放', now[1] > 1 and now[2] == '暫停' and abs(float(now[0].split(':')[1]) - now[1]) < 0.3, now)
     watch(); page.shot('play.png')
+
+    # 播放中調整面板，影片不能停
+    share = "(r=>r.width/innerWidth)(document.querySelector('[data-panel=stage]').getBoundingClientRect())"
+    x, y, was = page.js("(r=>[r.x+r.width/2,r.y+r.height/2])(document.querySelector('.dock-bar.row').getBoundingClientRect())") + [page.js(share)]
+    page.js("window.stops=0;document.getElementById('video').addEventListener('pause',()=>window.stops++)")
+    for kind, dx, held in (('mousePressed', 0, 1), ('mouseMoved', 60, 1), ('mouseMoved', 120, 1), ('mouseReleased', 120, 0)):
+        page.cmd('Input.dispatchMouseEvent', type=kind, x=x + dx, y=y, button='left', buttons=held, clickCount=1)
+    a = page.js("document.getElementById('video').currentTime"); time.sleep(1); b, stops = page.js("[document.getElementById('video').currentTime,window.stops]")
+    ok('拖分隔線後影片繼續播', page.js(share) > was + 0.05 and stops == 0 and 0.5 < b - a < 1.6, [was, page.js(share), stops, b - a])
     page.click("document.getElementById('play')")
 
     # 變速在背景執行緒算好才播放；設定存在 localStorage
@@ -219,6 +228,7 @@ try:
     page.js("location.hash='big-video'"); time.sleep(1)
     page.until("document.getElementById('video')?.readyState>=1", 20)
     ok('重開後記得設定', page.js("document.getElementById('autosave').value") == '10')
+    ok('重開後記得版面', page.js(share) > was + 0.05, page.js(share))
     page.js("document.getElementById('video').currentTime=36")
     ok(f'大影片跳到尾端（{(big / "video.webm").stat().st_size >> 20} MB）', page.until("(v=>v.readyState>=2&&!v.seeking&&v.currentTime===36)(document.getElementById('video'))", 20), page.js("document.getElementById('video').error?.message"))
     page.js("document.getElementById('video').currentTime=3")

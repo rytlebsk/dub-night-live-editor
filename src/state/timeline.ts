@@ -41,7 +41,7 @@ function setScale(next: number) {
 let contentWidth = 0;
 export const forgetWidth = () => { contentWidth = 0; };
 function measure() {
-  headWidth.value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--head'));
+  headWidth.value = parseFloat(getComputedStyle(box.value ?? document.documentElement).getPropertyValue('--head'));
   viewWidth.value = Math.floor(contentWidth || box.value?.clientWidth || 0) - headWidth.value;
 }
 

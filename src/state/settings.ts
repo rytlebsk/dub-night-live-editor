@@ -1,11 +1,13 @@
 import { reactive, watch } from 'vue';
 import { isCombo } from '../lib/keys';
+import { parseLayout, type Layout } from '../lib/layout';
 
 // 編輯器自己的設定，存在 localStorage，不寫進專案檔，也不進復原紀錄。
 // 每一項各自檢查：讀不到、壞掉或有不認得的值時，只有那一項用預設值。
 export interface Settings {
   keys: Record<string, string[]>; // 只記使用者改過的指令
   autosave: number; // 幾分鐘自動存檔一次，0 是關閉
+  layout: Layout; // 面板的排法
 }
 
 export const AUTOSAVE_MINUTES = [0, 1, 3, 5, 10];
@@ -15,6 +17,7 @@ const PARSERS: Parsers = {
   keys: (raw) => Object.fromEntries(Object.entries(isObject(raw) ? raw : {})
     .filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every((k) => isCombo(k) || (k === 'Escape' && e[0] === 'deselect')))),
   autosave: (raw) => (AUTOSAVE_MINUTES.includes(raw as number) ? raw as number : 3),
+  layout: parseLayout,
 };
 
 function isObject(v: unknown): v is Record<string, unknown> { return typeof v === 'object' && v !== null && !Array.isArray(v); }

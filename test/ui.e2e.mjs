@@ -541,6 +541,93 @@ test('顯示縮放 100%、125%、150%、175%：顯示全長時不會出現橫捲
   }));
 });
 
+/* ---------- 面板版面 ---------- */
+const panel = (id) => page.locator(`.dock-panel[data-panel="${id}"]`);
+const rects = () => page.locator('.dock-panel').evaluateAll((els) => Object.fromEntries(els.filter((e) => getComputedStyle(e).visibility === 'visible').map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.panel, { x: r.x, y: r.y, width: r.width, height: r.height }]; })));
+const layout = () => page.evaluate(() => JSON.parse(localStorage.getItem('dnl-settings') ?? '{}').layout ?? null);
+const bar = (n) => page.locator('.dock-bar').nth(n); // 預設版面：0 時間軸上緣、1 影片右側、2 檢視欄左側
+const at = (r, fx, fy) => ({ x: r.x + r.width * fx, y: r.y + r.height * fy });
+const carry = async (id, target, fx, fy, opts) => drag(at(await panel(id).locator('.dock-title').boundingBox(), 0.3, 0.5), at((await rects())[target], fx, fy), opts);
+const showing = async (name, yes) => { await page.locator('#layout').click(); await page.locator('.menu-list').getByLabel(name).setChecked(yes); await page.locator('#layout').click(); };
+const fills = async () => { await page.waitForTimeout(150); const t = await timeline(); assert.ok(Math.abs(t.inner - t.outer) <= 1, `外框 ${t.outer}，內容 ${t.inner}`); assert.equal(t.zoom, 0); untouched(t); return t; };
+const close = (a, b, d = 2) => assert.ok(Math.abs(a - b) <= d, `${a} ${b}`);
+
+test('版面：預設和原本一樣，沒調整就不記；面板一直是同一個元素', async () => {
+  await open(); let r = await rects(); close(r.stage.width, 540); close(r.inspector.width, 280); close(r.timeline.height, 360); close(r.timeline.width, 1500); assert.equal((await layout())?.tree ?? null, null);
+  await page.setViewportSize({ width: 1000, height: 900 }); await until(async () => Math.round((await rects()).stage.width), 380); r = await rects(); assert.equal(r.inspector.x, 0); close(r.stage.height, r.inspector.height); await fills();
+});
+test('版面：播放中拖分隔線、移動面板，影片繼續播，焦點、文字、捲動、選取和復原都不變', async () => {
+  await page.setViewportSize({ width: 1500, height: 620 }); await open(); await page.waitForTimeout(600);
+  await page.evaluate(() => { window.kept = [...document.querySelectorAll('#video, #pane, #tl, #inspector, .dock-panel')]; window.paused = 0; document.getElementById('video').addEventListener('pause', () => window.paused++); });
+  const input = row('l2').locator('input'); await key(' '); await until(secs, (v) => v > 0.3);
+  await input.click(); await key('End'); await page.keyboard.type('嗎'); await key('ArrowLeft'); await key('ArrowLeft');
+  await page.locator('#pane').evaluate((el) => { el.scrollTop = 40; }); await page.waitForTimeout(60);
+  const look = () => page.evaluate(() => ({ same: window.kept.every((e) => e.isConnected), paused: window.paused, scroll: document.getElementById('pane').scrollTop, value: document.activeElement.value, caret: document.activeElement.selectionStart, sel: String(getSelection()), stop: document.getElementById('video').paused }));
+  const first = await look(), saved = await time('l2'); assert.equal(first.value, '還有三分鐘嗎'); assert.equal(first.caret, 4); assert.equal(first.stop, false);
+  const b = mid(await bar(1).boundingBox()), before = await rects(); let t = await secs();
+  await drag(b, { x: b.x + 120, y: b.y }, { during: async () => { close((await rects()).stage.width, before.stage.width + 120); assert.equal(await layout().then((l) => l?.tree ?? null), null); } });
+  assert.deepEqual(await look(), first); close((await rects()).stage.width, before.stage.width + 120);
+  await carry('inspector', 'stage', 0.1, 0.5); assert.deepEqual(await look(), first); assert.equal((await rects()).inspector.x, 0);
+  await carry('stage', 'timeline', 0.5, 0.5); assert.deepEqual(await look(), first); // 對調
+  await until(secs, (v) => v > t + 0.5); assert.ok(await page.locator('#video').evaluate((v, s) => Math.abs(v.currentTime - s) < 0.5, await secs())); assert.equal(await page.locator('#play').textContent(), '暫停');
+  assert.deepEqual(await on(), ['l2']); assert.equal(await time('l2'), saved); assert.equal(await count(), 11);
+  await key('Escape'); await key(' '); await key('Control+z'); assert.equal(await input.inputValue(), '還有三分鐘'); assert.ok(await page.locator('#undo').isDisabled());
+});
+test('版面：時間軸放到側邊變窄仍占滿，能點、拖、縮放，重開後沿用', async () => {
+  await open(); await page.waitForTimeout(600); await carry('timeline', 'side', 0.95, 0.5);
+  let r = await rects(); assert.ok(r.timeline.width < 340 && r.timeline.x > r.side.x && r.timeline.height > 800, JSON.stringify(r.timeline)); await fills();
+  const cut = await page.evaluate(() => [...document.querySelectorAll('.tl-bar > :not(.grow)')].filter((e) => { const a = e.getBoundingClientRect(), b = e.closest('.dock-panel').getBoundingClientRect(); return a.right > b.right + 1 || a.width < 20; }).length); assert.equal(cut, 0);
+  assert.ok((await page.locator('.lane .hd').nth(2).boundingBox()).width >= 80);
+  await seekTo(20000); assert.ok(Math.abs(await secs() - 20) < 0.3);
+  const b = await box('l1'), was = await time('l1'); await drag(mid(b), { x: mid(b).x + 40, y: mid(await box('l2')).y }, { key: 'Alt' }); assert.equal(await laneOf('l1'), 'c2'); assert.notEqual(await time('l1'), was); await key('Control+z');
+  await page.locator('#zoom').fill('60'); await page.locator('#tl').evaluate((el) => { el.scrollLeft = 900; }); await page.waitForTimeout(100); const z = await timeline();
+  await page.locator('#zoom').evaluate((el) => el.blur()); await carry('timeline', 'stage', 0.5, 0.05); await page.waitForTimeout(150); const y = await timeline(); close(y.scale, z.scale, 0.01); close(y.t0, z.t0 + (y.wave - z.wave), 0.05); untouched(y);
+  r = await rects(); await page.reload(); await blk('l1').waitFor(); await page.waitForTimeout(400); assert.deepEqual(await rects(), r); await fills();
+  await page.setViewportSize({ width: 1900, height: 1000 }); await page.waitForTimeout(150); const keep = await layout(); await page.setViewportSize({ width: 760, height: 480 }); await fills(); assert.deepEqual(await layout(), keep);
+  await page.setViewportSize({ width: 1500, height: 900 }); await until(async () => JSON.stringify(await rects()), JSON.stringify(r)); // 縮小再放大會恢復
+});
+test('版面：落點提示、Esc 取消、拖曳中快捷鍵和打字不作用、點標題沒有作用', async () => {
+  await open(); await blk('l1').click(); await row('l1').locator('input').focus(); const before = await rects(), text = await row('l1').locator('input').inputValue();
+  await carry('stage', 'inspector', 0.5, 0.5, { during: async () => { assert.equal(await page.locator('.dock-drop').textContent(), '和檢視欄對調'); await page.keyboard.type('nS'); await key('Delete'); await key('Escape'); assert.equal(await page.locator('.dock-drop').count(), 0); } });
+  assert.deepEqual(await rects(), before); assert.deepEqual(await on(), ['l1']); assert.equal(await count(), 11); assert.equal(await row('l1').locator('input').inputValue(), text);
+  await carry('stage', 'side', 0.5, 0.95, { during: async () => {
+    assert.equal(await page.locator('.dock-drop').textContent(), '放到清單的下方'); const hint_ = await page.locator('.dock-drop').boundingBox(); await page.mouse.up(); const now = (await rects()).stage; for (const k of ['x', 'y', 'width', 'height']) close(now[k], hint_[k], 1); // 提示就是落下的位置
+  } });
+  await page.locator('#layout').click(); assert.ok(await page.locator('.menu-list button').evaluate((el) => el.getBoundingClientRect().right < el.parentElement.getBoundingClientRect().right)); await page.getByRole('button', { name: '恢復預設版面' }).click(); assert.deepEqual(await rects(), before); await page.locator('#layout').click();
+  await panel('side').locator('.dock-title').click(); await carry('side', 'side', 0.5, 0.5); await carry('side', 'inspector', 0.02, 0.5); assert.equal((await layout()).tree, null); // 沒有改變位置
+  const b = mid(await bar(0).boundingBox()); await drag(b, { x: b.x, y: b.y - 80 }, { during: async () => { close((await rects()).timeline.height, before.timeline.height + 80); await key('Escape'); } }); assert.deepEqual(await rects(), before); assert.equal((await layout()).tree, null);
+});
+test('版面：分隔線有最小尺寸、點兩下恢復、鍵盤調整不動播放點', async () => {
+  await open(); const before = await rects(), b = mid(await bar(1).boundingBox());
+  await drag(b, { x: 5, y: b.y }); close((await rects()).stage.width, 240); let c = mid(await bar(1).boundingBox()); await drag(c, { x: 1495, y: c.y }); assert.ok((await rects()).side.width >= 279 && (await rects()).inspector.width >= 219);
+  c = mid(await bar(1).boundingBox()); await page.mouse.dblclick(c.x, c.y); close((await rects()).stage.width, before.stage.width);
+  await bar(1).focus(); const w = (await rects()).stage.width; await key('ArrowRight'); await key('ArrowRight'); close((await rects()).stage.width, w + 20); await key('Shift+ArrowLeft'); close((await rects()).stage.width, w - 30); await key('Enter'); close((await rects()).stage.width, before.stage.width);
+  await bar(0).focus(); await key('ArrowUp'); close((await rects()).timeline.height, before.timeline.height + 10); assert.equal(await clock(), '0:00.000'); assert.deepEqual(await on(), []);
+});
+test('版面：隱藏影片聲音照播；隱藏的面板需要時會打開；至少留一個', async () => {
+  await page.setViewportSize({ width: 1500, height: 620 }); await open(); await page.waitForTimeout(600); const full_ = await rects();
+  await page.locator('#pane').evaluate((el) => { el.scrollTop = 50; }); 
+  await showing('影片', false); assert.ok(!('stage' in await rects())); await page.locator('#layout').evaluate((el) => el.blur()); await key(' '); await until(secs, (v) => v > 0.8); assert.equal(await page.locator('#video').evaluate((v) => v.paused), false); await key(' ');
+  await page.locator('#zoom').fill('50'); await page.waitForTimeout(80); await page.locator('#tl').evaluate((el) => { el.scrollLeft = 300; }); await page.waitForTimeout(80);
+  await showing('清單', false); await showing('時間軸', false); await page.locator('#layout').click(); assert.ok(await page.locator('.menu-list').getByLabel('檢視欄').isDisabled()); assert.deepEqual(Object.keys(await rects()), ['inspector']); await key('Escape'); assert.equal(await page.locator('.menu-list').count(), 0);
+  await showing('時間軸', true); await showing('清單', true); assert.equal(await page.locator('#pane').evaluate((el) => el.scrollTop), 50); assert.equal(await page.locator('#tl').evaluate((el) => el.scrollLeft), 300);
+  await showing('檢視欄', false); await showing('清單', false); await page.locator('#layout').evaluate((el) => el.blur()); await key('n'); await until(count, 12); assert.ok('inspector' in await rects()); assert.ok(await insp(page).locator('textarea').evaluate((el) => el === document.activeElement)); await page.keyboard.type('新'); assert.equal(await insp(page).locator('textarea').inputValue(), '新');
+  await key('Escape'); await key('ArrowDown'); await key('Control+d'); await key('Delete'); await key('Control+z');
+  await showing('清單', true); await tab('檢查'); await showing('檢視欄', false); await page.locator('.finding button').first().click(); await tab('角色'); await page.getByRole('button', { name: '從畫面擷取頭像' }).first().click(); await page.locator('#dialog .crop').waitFor(); // 影片藏著也能擷取
+  await key('Escape'); await page.locator('#layout').click(); await page.getByRole('button', { name: '恢復預設版面' }).click(); assert.deepEqual(await rects(), full_);
+});
+test('版面：720 以下用單欄，不套用也不改掉調整過的版面', async () => {
+  await open(); await showing('檢視欄', false); await carry('timeline', 'side', 0.95, 0.5); const r = await rects(), keep = await layout();
+  await page.setViewportSize({ width: 700, height: 900 }); await until(async () => Object.keys(await rects()).length, 4); const s = await rects(); for (const id of ['stage', 'side', 'inspector', 'timeline']) close(s[id].width, 700, 16); assert.ok(s.stage.y < s.side.y && s.side.y < s.inspector.y && s.inspector.y < s.timeline.y); close(s.timeline.height, 320);
+  assert.equal(await page.locator('.dock-title:visible, .dock-bar, #layout').count(), 0); await fills(); await page.locator('#add').click(); await until(count, 12); assert.deepEqual(await layout(), keep);
+  await page.setViewportSize({ width: 1500, height: 900 }); await until(async () => JSON.stringify(await rects()), JSON.stringify(r)); await page.waitForTimeout(150); const t = await timeline(); assert.ok(Math.abs(t.inner - t.outer) <= 1 && t.zoom === 0);
+});
+test('版面設定壞掉時用預設版面，其他設定保留', async () => {
+  for (const bad of [{ tree: { dir: 'row', ratio: 0.5, a: 'stage', b: 'side' }, hidden: [] }, { tree: null, hidden: ['stage', 'side', 'inspector', 'timeline'] }, 'x']) {
+    await page.goto(URL_); await page.evaluate((l) => localStorage.setItem('dnl-settings', JSON.stringify({ version: 1, autosave: 5, layout: l })), bad); await page.reload(); await open(); close((await rects()).stage.width, 540); assert.equal(await page.locator('#autosave').inputValue(), '5'); await page.goto('about:blank').catch(() => {});
+  }
+});
+
 /* ---------- 清單與檢視欄 ---------- */
 test('清單打字：游標不跳、Enter 與方向鍵換列、打字併成一步復原', async () => {
   await open(); const input = row('l1').locator('input'); await input.click(); await input.press('Home');
@@ -719,6 +806,14 @@ test('自動存檔：拖曳中、對話框開著時延後', async (t) => {
   await closeDialog(); await forward(2); await until(() => sent.length, 1); await until(status, (s) => s.startsWith('已自動存檔'));
   await row('l1').locator('input').fill('再改'); const b = mid(await box('l3')); await page.mouse.move(b.x, b.y); await page.mouse.down(); await page.mouse.move(b.x + 30, b.y, { steps: 3 }); await forward(200); assert.equal(sent.length, 1);
   await page.mouse.up(); await forward(2); await until(() => sent.length, 2);
+});
+test('自動存檔：拖分隔線或面板時延後', async (t) => {
+  if (!await gameOff()) return t.skip('遊戲正在執行');
+  const sent = await autosaves(); await open(); let n = 0;
+  for (const from of [bar(0), panel('stage').locator('.dock-title')]) {
+    await row('l1').locator('input').fill(`改${n}`); const b = mid(await from.boundingBox()); await page.mouse.move(b.x, b.y); await page.mouse.down(); await page.mouse.move(b.x + 10, b.y + 30, { steps: 3 }); await forward(200); assert.equal(sent.length, n);
+    await page.mouse.up(); await forward(2); await until(() => sent.length, ++n); await until(status, (s) => s.startsWith('已自動存檔'));
+  }
 });
 test('自動存檔：遊戲執行中不寫入、不跳視窗，關閉後自動恢復', async (t) => {
   if (!await gameOff()) return t.skip('遊戲正在執行');

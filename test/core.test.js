@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as core from '../src/core/core.js';
 import * as keys from '../src/lib/keys.ts';
+import * as lay from '../src/lib/layout.ts';
 import { stretch } from '../src/lib/stretch.ts';
 
 const line = (id, s, e, character = 'a', text = id) => ({ id, start_ms: s, end_ms: e, character, text, draft: false });
@@ -253,4 +254,49 @@ test('變速：人聲和伴奏用同一組位移，長度不同也可以', () =>
   assert.equal(x.length, y.length);
   for (let i = 0; i < z.length; i += 7) assert.ok(Math.abs(x[i] + y[i] - z[i]) < 1e-5);
   assert.deepEqual(stretch([], SR, 0.5), []); assert.equal(stretch([new Float32Array(10)], SR, 0.5)[0].length, 20);
+});
+
+/* ---------- 面板版面 ---------- */
+const AREA = { x: 0, y: 0, w: 1500, h: 850 }, WIDE = lay.defaultTree(1500, 850, 900);
+const near = (a, b, d = 1) => assert.ok(Math.abs(a - b) <= d, `${a} ${b}`);
+
+test('預設版面和原本的固定版面一樣大', () => {
+  for (const [w, winH] of [[1500, 900], [1100, 900], [2560, 1400], [1440, 480]]) {
+    const h = winH - 50, { rects: r, bars } = lay.arrange(lay.defaultTree(w, h, winH), { x: 0, y: 0, w, h });
+    near(r.stage.w, Math.max(300, w * 0.36)); near(r.inspector.w, 280); near(r.timeline.h, Math.max(200, winH * 0.4)); assert.equal(r.timeline.w, w); assert.equal(bars.length, 3);
+  }
+  const { rects: r } = lay.arrange(lay.defaultTree(900, 650, 700), { x: 0, y: 0, w: 900, h: 650 });
+  near(r.stage.w, 342); assert.equal(r.inspector.x, 0); near(r.stage.h, r.inspector.h); near(r.side.h, r.stage.h + r.inspector.h + lay.GAP);
+});
+test('面板不重疊、剛好鋪滿；最小尺寸不改掉記住的比例', () => {
+  const sides = ['left', 'right', 'top', 'bottom', 'center'];
+  const covers = ({ rects, bars }, area) => {
+    const all = [...Object.values(rects), ...bars.map((b) => b.rect)];
+    assert.equal(all.reduce((n, r) => n + r.w * r.h, 0), area.w * area.h);
+    for (const [i, a] of all.entries()) { assert.ok(a.w >= 0 && a.h >= 0); for (const b of all.slice(i + 1)) assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y); }
+  };
+  let tree = WIDE, seed = 7; const random = (n) => (seed = seed * 16807 % 2147483647) % n;
+  for (let i = 0; i < 400; i++) {
+    const next = lay.movePanel(tree, lay.PANELS[random(4)], lay.PANELS[random(4)], sides[random(5)]);
+    assert.deepEqual(lay.parseLayout(JSON.parse(JSON.stringify({ tree: next, hidden: [] }))).tree, next); // 怎麼移都合法
+    tree = lay.setRatio(next, ['', 'a', 'b'][random(3)], random(100) / 100);
+    const hidden = new Set(lay.PANELS.filter(() => random(3) === 0)), keep = JSON.stringify(tree);
+    for (const area of [AREA, { x: 0, y: 0, w: 730, h: 420 }]) if (hidden.size < 4) { const out = lay.arrange(tree, area, hidden); covers(out, area); assert.equal(Object.keys(out.rects).length, 4 - hidden.size); }
+    assert.equal(JSON.stringify(tree), keep);
+  }
+});
+test('移動面板：插到旁邊、對調、位置沒變就不動', () => {
+  const left = lay.movePanel(WIDE, 'timeline', 'side', 'left'); assert.equal(left.dir, 'row'); assert.deepEqual(left.b.a, { dir: 'row', ratio: 0.5, a: 'timeline', b: 'side' });
+  const swap = lay.movePanel(WIDE, 'stage', 'inspector', 'center'); assert.equal(swap.a.a, 'inspector'); assert.equal(swap.a.b.b, 'stage'); assert.equal(swap.ratio, WIDE.ratio);
+  assert.equal(lay.movePanel(WIDE, 'side', 'inspector', 'left'), WIDE); assert.equal(lay.movePanel(WIDE, 'side', 'side', 'top'), WIDE); assert.notEqual(lay.movePanel(WIDE, 'side', 'inspector', 'right'), WIDE);
+  const { rects } = lay.arrange(WIDE, AREA), r = rects.side, at = (fx, fy) => lay.dropAt(rects, r.x + r.w * fx, r.y + r.h * fy);
+  for (const [fx, fy, side] of [[0.1, 0.5, 'left'], [0.9, 0.5, 'right'], [0.5, 0.1, 'top'], [0.5, 0.9, 'bottom'], [0.5, 0.5, 'center'], [0.3, 0.7, 'center']]) assert.deepEqual(at(fx, fy), { target: 'side', side });
+  assert.equal(lay.dropAt(rects, -5, 10), null);
+  assert.equal(lay.defaultRatio(WIDE.a, WIDE), WIDE.a.ratio); assert.equal(lay.defaultRatio(left, WIDE), 0.5);
+});
+test('不合法的版面改用預設', () => {
+  const none = { tree: null, hidden: [] }, good = JSON.parse(JSON.stringify(WIDE)), change = (fn) => { const t = structuredClone(good); fn(t); return { tree: t, hidden: [] }; };
+  assert.deepEqual(lay.parseLayout({ tree: good, hidden: ['side'] }), { tree: good, hidden: ['side'] }); assert.deepEqual(lay.parseLayout({ tree: null, hidden: ['side'] }), { tree: null, hidden: ['side'] });
+  for (const bad of [undefined, null, 3, 'x', [], {}, { tree: 'stage', hidden: [] }, { tree: good }, { tree: good, hidden: ['nope'] }, { tree: good, hidden: ['side', 'side'] }, { tree: null, hidden: [...lay.PANELS] },
+    change((t) => { t.b = 'side'; }), change((t) => { t.b = 'other'; }), change((t) => { t.ratio = 0; }), change((t) => { t.ratio = 1.2; }), change((t) => { t.ratio = '0.5'; }), change((t) => { t.ratio = null; }), change((t) => { t.dir = 'x'; }), change((t) => { delete t.a; })]) assert.deepEqual(lay.parseLayout(bad), none);
 });

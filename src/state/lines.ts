@@ -8,6 +8,7 @@ import { downloadText } from '../lib/files';
 import { hint } from './commands';
 import { CANCEL, ask, openDialog } from './dialogs';
 import { commit, draft, project, selected, state } from './editor';
+import { reveal as revealPanel } from './panels';
 import { isPlaying, isWaiting, loop, nowMs, play, stop } from './playback';
 import { reveal } from './timeline';
 import { toast } from './toasts';
@@ -27,6 +28,7 @@ export function addLine(ms = nowMs(), character = selected.value[0]?.character) 
   project.value.lines.push(line);
   state.sel = [line.id]; state.anchor = line.id; state.tab = 'lines';
   commit();
+  revealPanel('inspector'); // 新增後要能直接打字
   void nextTick(() => document.querySelector<HTMLElement>('#inspector textarea')?.focus());
 }
 

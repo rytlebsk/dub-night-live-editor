@@ -2,6 +2,7 @@ import { computed, reactive, watch } from 'vue';
 import { api, codeOf, messageOf } from '../lib/api';
 import { current } from './dialogs';
 import { dirty, markSaved, snapshot, state } from './editor';
+import { arranging } from './panels';
 import { settings } from './settings';
 import { dragging } from './timeline';
 
@@ -25,7 +26,7 @@ export async function hold<T>(job: () => Promise<T>): Promise<T> {
   try { await running; return await job(); } finally { holds--; }
 }
 
-const busy = () => holds > 0 || state.saving || current.value !== null || dragging.value;
+const busy = () => holds > 0 || state.saving || current.value !== null || dragging.value || arranging.value;
 const due = () => settings.autosave > 0 && dirty.value && auto.issue !== 'changed' && Date.now() >= since + settings.autosave * 60000;
 
 async function run() {
