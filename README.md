@@ -93,6 +93,8 @@ npm run test:ui       # 用 headless Edge 操作畫面，分成 4 份同時跑
 npm run test:app      # 實際操作 exe，需要 Python 的 websockets、psutil，以及 ffmpeg
 ```
 
+`test:ui` 和 `test:app` 不要同時跑。後者會開一個假的遊戲程序，前者的自動存檔測試會因此被跳過。
+
 只改畫面時，先執行 `npm run backend`，再執行 `npm run dev`，用瀏覽器開 <http://127.0.0.1:5321>。這裡用的是假專案，不會動到真的。
 
 | 位置 | 內容 |

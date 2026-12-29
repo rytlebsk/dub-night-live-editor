@@ -45,13 +45,14 @@ function measure() {
   viewWidth.value = Math.floor(contentWidth || box.value?.clientWidth || 0) - headWidth.value;
 }
 
-export function fit() { measure(); setScale(0); }
+export function fit() { forgetAnchor(); measure(); setScale(0); }
 
 // 外框寬度改變：顯示全長時繼續占滿，已放大時保持比例和左緣的時間點，但至少要占滿
 export async function resized(width: number) {
   const el = box.value;
   if (!el || width <= headWidth.value) return; // 縮到最小時沒有寬度，等恢復再算
   contentWidth = width;
+  forgetAnchor();
   const full = zoom.value === 0, left = scrollLeft.value / scale.value;
   measure();
   setScale(full ? 0 : scale.value);
@@ -60,17 +61,32 @@ export async function resized(width: number) {
   scrollLeft.value = el.scrollLeft;
 }
 
+// 連續滾輪縮放時，捲動位置每次都會被取整。滑鼠和畫面都沒動過就沿用第一次算出的時間點，誤差才不會累積。
+let anchor: { x: number; t: number; edge: number; scrolled: number | null; project: string } | null = null;
+export const forgetAnchor = () => { anchor = null; };
+function anchorAt(x: number) {
+  const el = box.value!, edge = el.getBoundingClientRect().left;
+  const same = anchor?.x === x && anchor.edge === edge && anchor.project === project.value.id && (anchor.scrolled === null || anchor.scrolled === el.scrollLeft);
+  if (!same) anchor = { x, t: msAt(x), edge, scrolled: null, project: project.value.id };
+  return anchor!;
+}
+
 // 以滑鼠位置（沒有就用播放點）為中心縮放
 export async function zoomTo(next: number, clientX?: number) {
   const el = box.value!;
-  const t = clientX === undefined ? nowMs() : msAt(clientX);
+  if (clientX === undefined) forgetAnchor();
+  const held = clientX === undefined ? null : anchorAt(clientX);
+  const t = held?.t ?? nowMs();
   const headX = xOf(t) - headWidth.value - el.scrollLeft;
   const at = clientX !== undefined ? clientX - el.getBoundingClientRect().left - headWidth.value
     : headX >= 0 && headX <= viewWidth.value ? headX : viewWidth.value / 2;
   setScale(next);
   await nextTick(); // 內容先變寬，才捲得過去
-  el.scrollLeft = t / 1000 * scale.value - at;
+  const want = t / 1000 * scale.value - at;
+  el.scrollLeft = want;
   scrollLeft.value = el.scrollLeft;
+  if (held) held.scrolled = el.scrollLeft;
+  if (Math.abs(want - el.scrollLeft) > 1) forgetAnchor(); // 被頭尾擋住，滑鼠下已經是別的時間
 }
 export const zoomToSlider = (value: number) => { const min = fitScale(); return zoomTo(min * (maxScale() / min) ** (value / 100)); };
 

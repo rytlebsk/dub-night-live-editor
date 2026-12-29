@@ -6,7 +6,7 @@ import { hint } from '../../state/commands';
 import { project } from '../../state/editor';
 import { addLine, split } from '../../state/lines';
 import { playing, positionMs } from '../../state/playback';
-import { ROW, box, fit, forgetWidth, headWidth, innerWidth, dragging, placeOf, resized, scale, scrollLeft, snap, viewWidth, xOf, zoom, zoomTo, zoomToSlider } from '../../state/timeline';
+import { ROW, box, fit, forgetWidth, headWidth, innerWidth, dragging, forgetAnchor, placeOf, resized, scale, scrollLeft, snap, viewWidth, xOf, zoom, zoomTo, zoomToSlider } from '../../state/timeline';
 import TimelineLane from './TimelineLane.vue';
 import WaveformCanvas from './WaveformCanvas.vue';
 
@@ -78,7 +78,7 @@ function onWheel(e: WheelEvent) {
       <label>縮放 <input id="zoom" type="range" min="0" max="100" :value="zoom" @input="slide"></label>
       <button id="fit" class="quiet" @click="fit">顯示全長</button>
     </div>
-    <div id="tl" ref="el" tabindex="-1" @scroll="scrollLeft = el!.scrollLeft" @pointerdown="onPointerDown" @wheel="onWheel">
+    <div id="tl" ref="el" tabindex="-1" @scroll="scrollLeft = el!.scrollLeft" @pointerdown="onPointerDown" @pointermove="forgetAnchor" @wheel="onWheel">
       <div id="tl-in" :style="{ width: `${innerWidth}px` }">
         <WaveformCanvas />
         <div v-if="cues.length" class="lane" style="height: 25px">

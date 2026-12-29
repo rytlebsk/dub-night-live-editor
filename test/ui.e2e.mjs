@@ -489,6 +489,26 @@ test('滾輪：波形和軌道上縮放、Shift 左右捲、名稱欄上下捲',
   const by = (deltaY, deltaMode) => tl.evaluate((el, o) => { const before = document.querySelector('.blk').offsetWidth; el.dispatchEvent(new WheelEvent('wheel', { ...o, clientX: 700, bubbles: true, cancelable: true })); return new Promise((r) => { setTimeout(() => r(document.querySelector('.blk').offsetWidth / before), 50); }); }, { deltaY, deltaMode });
   const px = await by(100, 0), line = await by(3, 1); assert.ok(px < 0.85 && Math.abs(px - line) < 0.03, `${px} ${line}`);
 });
+test('連續滾輪縮放：從顯示全長放到最大再縮回，滑鼠下的時間點不累積偏移', async () => {
+  await open(); await page.waitForTimeout(600); const tl = page.locator('#tl'), view = await tl.boundingBox(), off = [];
+  // 由內容總寬換算，台詞太窄會放大量測誤差。片段長 40 秒
+  const look = (x) => page.evaluate((px) => { const el = document.getElementById('tl'), head = document.querySelector('.lane.top .hd').offsetWidth, pps = (document.getElementById('tl-in').getBoundingClientRect().width - head - 16) / 40; return { pps, t: (px - el.getBoundingClientRect().left + el.scrollLeft - head) / pps }; }, x);
+  for (const x of [view.x + 611, view.x + 903]) {
+    await page.locator('#fit').click(); await page.mouse.move(x, view.y + 40); const from = await look(x);
+    for (const dy of [-30, 30]) for (let i = 0; i < (dy < 0 ? 60 : 15); i++) { await page.mouse.wheel(0, dy); await page.waitForTimeout(12); const { pps, t } = await look(x); off.push(Math.abs(t - from.t) * pps); }
+    assert.ok((await look(x)).pps > from.pps * 2);
+  }
+  assert.ok(Math.max(...off) <= 1.2, `最多偏 ${Math.max(...off)}px`);
+  // 捲動後以新的時間點為準
+  await tl.evaluate((el) => { el.scrollLeft += 150; }); const x = view.x + 903, now = await look(x); await page.mouse.wheel(0, -30); await page.waitForTimeout(60); const next = await look(x); assert.ok(next.pps > now.pps && Math.abs(next.t - now.t) * next.pps <= 1.2);
+});
+test('刪除提示的按鍵跟著設定，沒有按鍵就不寫', async () => {
+  const say = async (keys, want) => {
+    await page.goto(URL_); await page.evaluate((k) => localStorage.setItem('dnl-settings', JSON.stringify({ version: 1, keys: k })), keys); await page.reload(); await open();
+    await blk('l1').click(); await key('Delete'); await toast('已刪除 1 句'); assert.equal(await page.locator('#toasts div').last().textContent(), want); await page.goto('about:blank').catch(() => {});
+  };
+  await say({}, '已刪除 1 句，按 Ctrl+Z 復原'); await say({ undo: ['Alt+U'] }, '已刪除 1 句，按 Alt+U 復原'); await say({ undo: [] }, '已刪除 1 句');
+});
 test('拖曳台詞途中滾輪縮放、捲動：台詞留在游標下，放開後位置正確', async () => {
   await open(); await page.waitForTimeout(600); const b = await box('l1'), to = { x: mid(b).x + 300, y: mid(b).y };
   await page.keyboard.down('Alt'); await page.mouse.move(mid(b).x, mid(b).y); await page.mouse.down(); await page.mouse.move(to.x, to.y, { steps: 5 });

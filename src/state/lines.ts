@@ -5,6 +5,7 @@ import ChorusDialog from '../components/dialogs/ChorusDialog.vue';
 import CuesDialog from '../components/dialogs/CuesDialog.vue';
 import ReplaceDialog from '../components/dialogs/ReplaceDialog.vue';
 import { downloadText } from '../lib/files';
+import { hint } from './commands';
 import { CANCEL, ask, openDialog } from './dialogs';
 import { commit, draft, project, selected, state } from './editor';
 import { isPlaying, isWaiting, loop, nowMs, play, stop } from './playback';
@@ -35,7 +36,8 @@ export function removeLines() {
   project.value.lines = project.value.lines.filter((l) => !gone.has(l.id));
   state.sel = [];
   commit();
-  toast(`已刪除 ${gone.size} 句，按 Ctrl+Z 復原`);
+  const undo = hint('undo');
+  toast(`已刪除 ${gone.size} 句${undo ? `，按 ${undo} 復原` : ''}`);
 }
 
 export function duplicate() {
