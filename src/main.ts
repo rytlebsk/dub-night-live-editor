@@ -10,3 +10,6 @@ window.addEventListener('beforeunload', (e) => { if (dirty.value) e.preventDefau
 window.addEventListener('hashchange', () => location.reload());
 
 createApp(App).mount('#app');
+
+// 圖片和反白的文字不能拖出去
+window.addEventListener('dragstart', (e) => e.preventDefault());

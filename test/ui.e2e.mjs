@@ -278,6 +278,21 @@ test('新增台詞後直接輸入文字：開和關 × 按 N、按鈕、點兩�
     const n = await count(); await key(' '); await until(() => page.locator('#play').textContent(), '暫停'); await key(' '); assert.equal(await count(), n); await clean();
   }
 });
+test('只有輸入框能反白：其他文字拖曳、點兩下、Ctrl+A 都選不到，圖片拖不走', async () => {
+  const picked = () => page.evaluate(() => String(getSelection())), sweep = async (loc) => { const b = await loc.boundingBox(); assert.ok(b); await page.mouse.move(b.x + 1, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x + b.width - 1, b.y + b.height / 2 + 1, { steps: 4 }); await page.mouse.up(); assert.equal(await picked(), ''); };
+  const never = async (loc) => { await sweep(loc); await loc.dblclick(); assert.equal(await picked(), ''); await loc.click({ clickCount: 3 }); assert.equal(await picked(), ''); };
+  await page.goto(URL_); await page.locator('.card').first().waitFor(); await never(page.locator('#shelf h1')); await never(page.locator('#shelf > p').first()); await key('Control+a'); assert.equal(await picked(), '');
+  await open(); await page.waitForTimeout(400); await blk('l1').click();
+  for (const s of ['#title', '#save-state', '#clock', '#caption', '.row .who', '#inspector h2', '.dock-title', '.lane .hd']) { const loc = page.locator(s).first(); if ((await loc.boundingBox())?.height) await never(loc); }
+  await blk('l1').click(); await key('Delete'); await sweep(page.locator('#toasts div').last()); await key('Control+z');
+  await openSettings(); await never(page.locator('#dialog h2')); await never(page.locator('#autosave-note')); await closeDialog();
+  // 輸入框裡照常
+  const input = row('l1').locator('input'), range = (loc) => loc.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd)), all = await input.inputValue();
+  await input.click(); await key('Control+a'); assert.equal(await range(input), all); await key('End'); assert.equal(await range(input), ''); await input.dblclick(); assert.ok((await range(input)).length > 0); await key('End');
+  const b = await input.boundingBox(); await drag({ x: b.x + 9, y: b.y + b.height / 2 }, { x: b.x + 120, y: b.y + b.height / 2 }); assert.equal(await range(input), all);
+  const area = insp(page).locator('textarea'); await area.click(); await key('Control+a'); assert.equal(await range(area), all); await key('Escape'); await key('Control+a'); assert.equal((await on()).length, 11); assert.equal(await picked(), '');
+  assert.equal(await page.evaluate(() => { const img = document.createElement('img'); document.body.append(img); const go = img.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true })); img.remove(); return go; }), false);
+});
 test('舊的自訂按鍵保留；已經用掉 Ctrl+, 的人，設定讓出來', async () => {
   await page.goto(URL_); await page.evaluate(() => localStorage.setItem('dnl-settings', JSON.stringify({ version: 1, keys: { add: ['Ctrl+,'], help: ['F1'] } }))); await page.goto('about:blank');
   await open(); assert.equal(await page.locator('#settings').getAttribute('title'), null); await key('Control+,'); await until(count, 12); await key('Escape'); await key('F1'); await page.locator('#dialog dl.keys').waitFor(); assert.deepEqual([await keysShown('add'), await keysShown('settings')], [['Ctrl+,'], []]);

@@ -9,6 +9,9 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); }
+/* 只有文字輸入框能反白 */
+body, dialog { user-select: none; } /* 瀏覽器預設讓對話框可以反白，要另外寫 */
+input, textarea { user-select: text; }
 h1, h2, h3, p { margin: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button, select, input:not([type]), input[type=text], textarea {
@@ -51,7 +54,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; cursor: point
 #dock { position: relative; min-height: 0; overflow: clip; }
 #dock.free > .dock-panel { position: absolute; display: grid; grid-template-rows: 20px minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); overflow: hidden; isolation: isolate; container-type: inline-size; background: var(--panel); }
 .dock-panel.moving { opacity: .45; } .moving > .dock-title { cursor: grabbing; }
-.dock-title { font-size: 11px; line-height: 20px; padding: 0 8px; color: var(--dim); background: var(--panel); cursor: grab; user-select: none; touch-action: none; overflow: hidden; white-space: nowrap; }
+.dock-title { font-size: 11px; line-height: 20px; padding: 0 8px; color: var(--dim); background: var(--panel); cursor: grab; touch-action: none; overflow: hidden; white-space: nowrap; }
 .dock-title:hover { color: var(--text); background: var(--raise); }
 .dock-bar { position: absolute; touch-action: none; background: var(--line); background-clip: content-box; }
 .dock-bar.row { cursor: col-resize; padding: 0 2px; } .dock-bar.col { cursor: row-resize; padding: 2px 0; }
@@ -122,7 +125,7 @@ input[type=color] { width: 32px; height: 30px; padding: 2px; background: var(--r
 .tl-bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; font-size: 13px; }
 .tl-bar button { padding: 3px 10px; }
 #tl { overflow: auto; position: relative; background: var(--bg); outline: none; }
-#tl-in { position: relative; min-height: 100%; user-select: none; }
+#tl-in { position: relative; min-height: 100%; }
 .lane { position: relative; display: flex; border-bottom: 1px solid var(--line); }
 .lane > .hd { position: sticky; left: 0; z-index: 4; width: var(--head); flex: none; background: var(--panel); border-right: 1px solid var(--line); padding: 0 8px; display: flex; align-items: center; gap: 6px; font-size: 13px; overflow: hidden; white-space: nowrap; }
 .lane > .hd i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
