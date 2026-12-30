@@ -1,37 +1,45 @@
-name: 問題回報（Bug report）
-description: 編輯器出錯，或和說明不一樣。中文、英文都可以。
+name: 問題回報 / Bug report
+description: 編輯器出錯，或和說明不一樣。中文、英文都可以。 Something went wrong, or doesn't work as described. You can write in Chinese or English.
 labels: [bug]
 body:
   - type: textarea
     id: what
     attributes:
-      label: 發生什麼事？
-      description: What happened? 寫下看到的結果，以及原本以為會怎樣。
+      label: 發生什麼事？ / What happened?
+      description: |
+        寫下看到的結果，以及原本以為會怎樣。
+        Describe what you saw and what you expected instead.
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: 怎麼做會發生？
-      description: Steps to reproduce. 如果只發生過一次，寫當時在做什麼就好。
+      label: 怎麼做會發生？ / How can we reproduce it?
+      description: |
+        如果只發生過一次，寫當時在做什麼就好。
+        If it only happened once, just tell us what you were doing at the time.
       placeholder: |
-        1. 打開一個專案
-        2. 按…
+        1. 打開一個專案 / Open a project
+        2. 按… / Press…
         3. …
   - type: input
     id: version
     attributes:
-      label: 編輯器版本
-      description: 在「設定」→「問題回報」可以看到。
+      label: 編輯器版本 / Editor version
+      description: |
+        在「設定」→「問題回報」可以看到。
+        You can find it under “Settings” → “Report a problem”.
     validations:
       required: true
   - type: input
     id: system
     attributes:
-      label: 系統
-      placeholder: Windows 10.0.19045，WebView2 131.0
+      label: 系統 / System
+      placeholder: Windows 10.0.19045, WebView2 131.0
   - type: textarea
     id: log
     attributes:
-      label: 紀錄（可以不附）
-      description: 在「設定」→「問題回報」→「匯出紀錄」取得，拖進這裡就會附上。送出前請自己看過。這裡的內容所有人都看得到。
+      label: 紀錄（可以不附） / Log (optional)
+      description: |
+        在「設定」→「問題回報」→「匯出紀錄」取得，拖進這裡就會附上。送出前請自己看過。這裡的內容所有人都看得到。
+        Get it from “Settings” → “Report a problem” → “Export log”, then drag the file here to attach it. Look through it yourself before you submit. Everything you post here is public, so anyone can see it.

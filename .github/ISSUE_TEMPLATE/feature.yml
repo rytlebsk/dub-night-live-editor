@@ -1,16 +1,14 @@
-name: 功能建議（Feature request）
-description: 希望編輯器多做什麼，或改得更順手。中文、英文都可以。
+name: 功能建議 / Feature request
+description: 希望編輯器多做什麼，或改得更順手。中文、英文都可以。 Something you'd like the editor to do, or an easier way to do it. You can write in Chinese or English.
 labels: [enhancement]
 body:
   - type: textarea
     id: want
     attributes:
-      label: 想要什麼？
-      description: What would you like?
+      label: 想要什麼？ / What would you like?
     validations:
       required: true
   - type: textarea
     id: why
     attributes:
-      label: 什麼情況會用到？現在怎麼做？
-      description: When would you use it, and how do you do it today?
+      label: 什麼情況會用到？現在怎麼做？ / When would you use it, and how do you do it now?
