@@ -780,9 +780,13 @@ test('顯示縮放 100%、125%、150%、175%：顯示全長時不會出現橫捲
       const cdp = await p.context().newCDPSession(p), { windowId } = await cdp.send('Browser.getWindowForTarget'), bad = [];
       for (const height of [900, 420]) for (let width = 1200; width < 1212; width++) { // 矮的視窗會有直捲軸
         await cdp.send('Browser.setWindowBounds', { windowId, bounds: { width, height } });
-        const look = () => p.locator('#tl').evaluate((el) => { el.scrollLeft = 99; const x = el.scrollLeft; el.scrollLeft = 0; return { x, bar: el.offsetHeight - el.clientHeight, gap: el.clientWidth - document.getElementById('tl-in').getBoundingClientRect().width }; });
-        let r; for (let n = 0; n < 8; n++) { await p.waitForTimeout(50); r = await look(); if (n && !r.x && !r.bar) break; }
-        if (r.x || r.bar || r.gap > 2) bad.push([factor, width, height, r]);
+        const look = () => p.locator('#tl').evaluate((el) => { el.scrollLeft = 99; const x = el.scrollLeft; el.scrollLeft = 0; return { w: outerWidth, h: outerHeight, x, bar: el.offsetHeight - el.clientHeight, gap: el.clientWidth - document.getElementById('tl-in').getBoundingClientRect().width }; });
+        // 視窗到了新的大小，而且連續 4 次量到的都一樣才判斷；3 秒都穩定不下來也算失敗
+        let r, same = 0; for (const end = Date.now() + 3000; same < 4 && Date.now() < end;) {
+          await p.waitForTimeout(50); const now = await look(), there = Math.abs(now.w - width) <= 1 && Math.abs(now.h - height) <= 1;
+          same = !there ? 0 : JSON.stringify(now) === JSON.stringify(r) ? same + 1 : 1; r = now;
+        }
+        if (same < 4 || r.x || r.bar || r.gap > 2) bad.push([factor, width, height, same, r]);
       }
       assert.deepEqual(bad, []);
     } finally { await shown.close(); }
