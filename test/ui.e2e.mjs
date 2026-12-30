@@ -352,6 +352,15 @@ test('錄製快捷鍵：取消後說明一起消失，恢復預設的說明留�
   assert.equal(await tip.count(), 0); assert.equal(await bind('playSelection').locator('.recording').count(), 1); await key('Escape');
   await page.locator('#dialog').getByRole('button', { name: '全部恢復預設' }).click(); const all = page.locator('#dialog').getByText('全部恢復成預設的快捷鍵了'); await all.waitFor(); await page.locator('#dialog h2').click(); await page.evaluate(() => window.dispatchEvent(new Event('blur'))); assert.equal(await all.count(), 1);
 });
+test('錄製快捷鍵：點捲軸取消時，說明也一起消失', async () => {
+  const shown = await chromium.launch({ channel: 'msedge', headless: true, ignoreDefaultArgs: ['--hide-scrollbars'] });
+  try {
+    const p = await (await shown.newContext({ viewport: { width: 1200, height: 700 } })).newPage(); await p.goto(`${URL_}#${IDS.demo}`); await p.locator('.blk').first().waitFor();
+    await p.keyboard.press('Shift+?'); await p.locator('#dialog [data-command=play] .key').click(); await p.keyboard.press('Tab'); await p.locator('#dialog .clash').waitFor();
+    const r = await p.locator('#settings-page').evaluate((el) => { const b = el.getBoundingClientRect(); return { x: b.right - 4, y: b.bottom - 60, bar: el.offsetWidth - el.clientWidth }; }); assert.ok(r.bar > 5);
+    await p.mouse.move(r.x, r.y); await p.mouse.down(); await p.waitForTimeout(80); await p.mouse.up(); assert.deepEqual([await p.locator('#dialog .clash').count(), await p.locator('#dialog .recording').count()], [0, 0]);
+  } finally { await shown.close(); }
+});
 test('錄製快捷鍵：中文輸入法開著時看實體按鍵，讀不到的會說明', async () => {
   await open(); await openKeys(); const press = (o) => page.evaluate((v) => { const { keyCode, ...init } = v, e = new KeyboardEvent(v.type ?? 'keydown', { bubbles: true, cancelable: true, ...init }); if (keyCode) Object.defineProperty(e, 'keyCode', { value: keyCode }); document.activeElement.dispatchEvent(e); }, o);
   const rec = page.locator('#dialog .recording'), start = () => bind('merge').locator('.key').first().click();

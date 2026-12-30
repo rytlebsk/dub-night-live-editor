@@ -59,7 +59,12 @@ function onKey(e: KeyboardEvent) {
 }
 // 點別的地方或切換視窗就取消；點錄製中的那一格由它自己的 click 處理。
 // 說明等到 click 才收，不然按下時下面的列往上移，就點不到原本要點的
-const onPointer = (e: PointerEvent) => { if (!(e.target as Element).closest('.recording')) stop(); };
+// 捲軸不會有 click，直接收
+const onPointer = (e: PointerEvent) => {
+  const el = e.target as Element;
+  if (el.closest('.recording')) return;
+  if (el.matches('dialog, #settings-page') && (e.offsetX >= el.clientWidth || e.offsetY >= el.clientHeight)) cancel(); else stop();
+};
 onMounted(() => {
   for (const type of ['keydown', 'keyup'] as const) window.addEventListener(type, onKey, true);
   window.addEventListener('pointerdown', onPointer, true); window.addEventListener('click', dropNote); window.addEventListener('blur', cancel);
