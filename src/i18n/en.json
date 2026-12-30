@@ -24,7 +24,7 @@
 
   "shelf.title": "Projects",
   "shelf.folderMissing": "Project folder not found: {path}",
-  "shelf.gameRunning": "The game is running. Before you save here, leave the same project in the game, or the game will overwrite your changes.",
+  "shelf.gameRunning": "The game is running. Before you save here, exit the same project in the game, or the game will overwrite your changes.",
   "shelf.empty": "No projects yet. Create one from a video in the game, then come back here to edit it.",
   "shelf.loadFailed": "Can't load projects",
   "shelf.retry": "Try again",
@@ -396,7 +396,7 @@
   "files.untitled": "Lines",
 
   "saving.gameTitle": "The game is running",
-  "saving.gameText": "If this project is open in the game, the game's autosave will overwrite your changes. Leave the project in the game first, or close the game.",
+  "saving.gameText": "If this project is open in the game, the game's autosave will overwrite your changes. Exit the project in the game first, or close the game.",
   "saving.saveAnyway": "Save anyway",
   "saving.failedTitle": "Not saved",
   "saving.conflictTitle": "This project was changed elsewhere",

@@ -27,7 +27,7 @@ The program isn't digitally signed, so Windows may show a security warning the f
 ## How to use it
 
 1. In the game's MAKE screen, create a project, drag in a video and trim it. The editor can't create new projects.
-2. Under SPLIT THE AUDIO, press AUTO SPLIT. Wait until the vocals and backing are separated, then leave the project.
+2. Under SPLIT THE AUDIO, press AUTO SPLIT. Wait until the vocals and backing are separated, then exit the project.
 3. Open the editor and choose that project. Arrange the characters and lines, then save.
 4. Go back to the game and open the project again to test, export and publish it.
 
