@@ -11,6 +11,7 @@ export interface Line {
   emotion?: string;
   kind?: string;
   chorus?: boolean;
+  together?: string; // 同一組合唱的記號
   roomUnder?: unknown;
   fade_in_ms?: number;
   fade_out_ms?: number;
@@ -54,7 +55,7 @@ export type CsvResult =
   | { error: string }
   | { error?: undefined; original: number; translated: Record<string, number>; unknown: number };
 
-export const LIMITS: Readonly<Record<'title' | 'description' | 'characterName' | 'lineText' | 'characters' | 'lines' | 'tags'
+export const LIMITS: Readonly<Record<'title' | 'description' | 'characterName' | 'lineText' | 'translation' | 'characters' | 'lines' | 'tags'
   | 'customTags' | 'fx' | 'minLineMs' | 'shortLineMs', number>>;
 export const CAST_COLORS: readonly string[];
 export const TAGS: Readonly<Record<string, string>>;
@@ -71,6 +72,10 @@ export function fmt(ms: number): string;
 export function parseTime(text: string): number | null;
 export function check(p: Project): Finding[];
 export function newLine(p: Project, startMs: number, character?: string): Line;
+export function chorusUnits(lines: readonly Line[]): Line[][];
+export function regroup(p: Project, ids: readonly string[], change: () => unknown): unknown;
+export function removeLines(p: Project, ids: readonly string[]): void;
+export function assignLines(p: Project, ids: readonly string[], character: string): void;
 export function copyToCharacters(p: Project, ids: string[], characterIds: string[]): string[];
 export function copyDown(p: Project, ids: string[]): { ids: string[]; made: string[] };
 export function moveLanes(p: Project, ids: string[], dir: -1 | 1): boolean;
@@ -79,8 +84,8 @@ export function shiftLines(p: Project, ids: string[], deltaMs: number): number;
 export type Edge = 'start_ms' | 'end_ms';
 export function trimRange(set: readonly { start_ms: number; end_ms: number }[], edge: Edge, durationMs: number): [number, number];
 export function trimLines(p: Project, ids: string[], edge: Edge, deltaMs: number): number;
-export function splitLine(p: Project, id: string, atMs: number): string | null;
-export function mergeLines(p: Project, ids: string[]): string[] | 'long' | null;
+export function splitLines(p: Project, ids: readonly string[], atMs: number): string[];
+export function mergeLines(p: Project, ids: string[]): string[] | 'long' | 'long-translation' | null;
 export function replaceText(p: Project, ids: string[] | null, find: string, to: string): number;
 export function isEventCue(text: string): boolean;
 export function linesFromCues(p: Project, cues: readonly Cue[], character: string, options?: { skipEvents?: boolean }): Line[];

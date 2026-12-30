@@ -41,13 +41,13 @@ export function addLine(ms = nowMs(), character = selected.value[0]?.character) 
 }
 
 export function removeLines() {
-  const gone = new Set(state.sel);
-  if (!gone.size) return;
-  project.value.lines = project.value.lines.filter((l) => !gone.has(l.id));
+  const gone = state.sel;
+  if (!gone.length) return;
+  core.removeLines(project.value, gone);
   state.sel = [];
   commit();
   const undo = hint('undo');
-  toast(`已刪除 ${gone.size} 句${undo ? `，按 ${undo} 復原` : ''}`);
+  toast(`已刪除 ${gone.length} 句${undo ? `，按 ${undo} 復原` : ''}`);
 }
 
 export function duplicate() {
@@ -75,9 +75,10 @@ export async function chorus() {
   const { copy, apply } = draft();
   const made = core.copyToCharacters(copy, state.sel, to);
   if (copy.lines.length > LIMITS.lines) return toast(`會超過 ${LIMITS.lines} 句的上限，沒有複製`);
-  if (made.length) apply();
-  state.sel = [...state.sel, ...made]; commit();
-  toast(made.length ? `新增了 ${made.length} 句` : '沒有需要新增的台詞');
+  apply(); // 沒有新增時，也可能把原本就相同的幾句標成同一組
+  state.sel = [...state.sel, ...made];
+  const changed = commit();
+  toast(made.length ? `新增了 ${made.length} 句` : changed ? '沒有新增台詞，已標成同一組合唱' : '沒有需要新增的台詞');
 }
 
 /* ---------- 切開、合併、換角色、時間 ---------- */
@@ -87,7 +88,7 @@ export function split() {
   if (!targets.length) return toast('播放點不在台詞上');
   if (full(targets.length)) return;
   const { copy, apply } = draft();
-  const made = targets.map((l) => core.splitLine(copy, l.id, t)).filter((id) => id !== null);
+  const made = core.splitLines(copy, targets.map((l) => l.id), t);
   if (!made.length) return toast('太靠近頭尾，切不開');
   apply(); state.sel = made; commit();
 }
@@ -97,6 +98,7 @@ export function merge() {
   const ids = core.mergeLines(copy, state.sel);
   if (!ids) return toast('要選取同一個角色的兩句以上才能合併');
   if (ids === 'long') return toast(`合併後會超過 ${LIMITS.lineText} 字，沒有合併`);
+  if (ids === 'long-translation') return toast(`合併後有譯文會超過 ${LIMITS.translation} 字，沒有合併`);
   apply(); state.sel = ids; commit();
 }
 
@@ -109,7 +111,8 @@ export function moveLanes(dir: -1 | 1) {
 
 export function assign(character: string | undefined) {
   if (!character || !state.sel.length) return;
-  editSelected((l) => { l.character = character; l.draft = false; });
+  core.assignLines(project.value, state.sel, character);
+  editSelected((l) => { l.draft = false; });
 }
 
 // 對每一句選取的台詞做同樣的修改

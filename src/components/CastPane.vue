@@ -37,8 +37,8 @@ async function remove(c: Character) {
   if (count(c)) {
     const go = await openDialog<{ moveTo: string | null }>(RemoveCharacterDialog, { name: c.name, count: count(c), others });
     if (!go) return;
-    if (go.moveTo === null) p.lines = p.lines.filter((l) => l.character !== c.id);
-    else for (const l of p.lines) if (l.character === c.id) l.character = go.moveTo;
+    const ids = linesOf.value.get(c.id)!.map((l) => l.id);
+    if (go.moveTo === null) core.removeLines(p, ids); else core.assignLines(p, ids, go.moveTo);
   }
   const left = new Set(p.lines.map((l) => l.id));
   p.characters = others;

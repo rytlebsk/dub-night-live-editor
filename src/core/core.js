@@ -1,7 +1,7 @@
 // 專案格式的規則與純資料操作。瀏覽器、伺服器和測試共用，不碰 DOM 也不碰檔案。
 
 export const LIMITS = {
-  title: 120, description: 500, characterName: 60, lineText: 300,
+  title: 120, description: 500, characterName: 60, lineText: 300, translation: 500,
   characters: 8, lines: 200, tags: 5, customTags: 5, fx: 6, minLineMs: 100, shortLineMs: 400,
 };
 
@@ -172,6 +172,60 @@ function copyTranslations(p, fromId, toId) {
 const sameLine = (a, b) => a.text.trim() === b.text.trim()
   && Math.abs(a.start_ms - b.start_ms) < 50 && Math.abs(a.end_ms - b.end_ms) < 50;
 
+/* ---------- 合唱記號 ---------- */
+// 遊戲用 together 記住哪幾句是同一組合唱：記號相同、時間和文字完全相同、角色各不相同才算。
+// 只在使用者動到那幾句時才加上或拿掉，開啟和存檔都不會自動改。
+export function chorusUnits(lines) {
+  const units = [], open = new Map();
+  for (const l of lines) {
+    const key = l.together ? JSON.stringify([l.together, l.start_ms, l.end_ms, l.text]) : '';
+    const unit = open.get(key);
+    if (unit && unit.every((x) => x.character !== l.character)) { unit.push(l); continue; }
+    const alone = [l];
+    units.push(alone);
+    if (key && !unit) open.set(key, alone);
+  }
+  return units;
+}
+
+// 執行會改變合唱成員的操作，做完後拿掉落單的記號。change 可以回傳新台詞的 id，一起檢查。
+// 只改時間或文字的操作不用這個：一句一句調整合唱時，全部調成一樣就會重新成為同一組。
+export function regroup(p, ids, change) {
+  const touched = new Set(ids);
+  for (const unit of chorusUnits(p.lines)) if (unit.some((l) => touched.has(l.id))) for (const l of unit) touched.add(l.id);
+  const marks = new Set(p.lines.filter((l) => touched.has(l.id) && l.together).map((l) => l.together));
+  const result = change();
+  if (Array.isArray(result)) for (const id of result) touched.add(id);
+  for (const unit of chorusUnits(p.lines)) if (unit.length === 1 && touched.has(unit[0].id)) delete unit[0].together;
+  for (const mark of marks) {
+    const left = p.lines.filter((l) => l.together === mark);
+    if (left.length === 1) delete left[0].together;
+  }
+  return result;
+}
+
+// 把時間和文字都和 src 完全相同的句子標成同一組，每個角色一句
+function tie(p, src) {
+  const unit = new Map([[src.character, src]]);
+  for (const l of p.lines) if (!unit.has(l.character) && l.start_ms === src.start_ms && l.end_ms === src.end_ms && l.text === src.text) unit.set(l.character, l);
+  if (unit.size < 2) return;
+  const mark = src.together || uid();
+  for (const l of unit.values()) l.together = mark;
+}
+
+// 複製出來的句子換成新的記號，和原本的那一組分開
+function freshMarks(lines) {
+  const marks = new Map();
+  for (const l of lines) {
+    if (!l.together) continue;
+    if (!marks.has(l.together)) marks.set(l.together, uid());
+    l.together = marks.get(l.together);
+  }
+}
+
+export const removeLines = (p, ids) => regroup(p, ids, () => { p.lines = p.lines.filter((l) => !ids.includes(l.id)); });
+export const assignLines = (p, ids, character) => regroup(p, ids, () => { for (const l of p.lines) if (ids.includes(l.id)) l.character = character; });
+
 // 把選取的台詞複製給其他角色（合唱）。同角色、同時間、同文字的不重複建立。
 export function copyToCharacters(p, ids, characterIds) {
   const made = [];
@@ -184,6 +238,7 @@ export function copyToCharacters(p, ids, characterIds) {
       copyTranslations(p, src.id, copy.id);
       made.push(copy.id);
     }
+    tie(p, src);
   }
   return made;
 }
@@ -218,7 +273,7 @@ export function moveLanes(p, ids, dir) {
   const set = p.lines.filter((l) => ids.includes(l.id));
   const to = set.map((l) => order[order.indexOf(l.character) + dir]);
   if (!set.length || to.includes(undefined)) return false;
-  set.forEach((l, i) => { l.character = to[i]; });
+  regroup(p, ids, () => { set.forEach((l, i) => { l.character = to[i]; }); });
   return true;
 }
 
@@ -227,12 +282,10 @@ export function duplicateLines(p, ids, atMs) {
   if (!src.length) return [];
   const end = Math.max(...src.map((l) => l.end_ms));
   const offset = clamp(Math.round(atMs) - src[0].start_ms, -src[0].start_ms, p.durationMs - end);
-  return src.map((l) => {
-    const copy = { ...structuredClone(l), id: uid(), start_ms: l.start_ms + offset, end_ms: l.end_ms + offset };
-    p.lines.push(copy);
-    copyTranslations(p, l.id, copy.id);
-    return copy.id;
-  });
+  const copies = src.map((l) => ({ ...structuredClone(l), id: uid(), start_ms: l.start_ms + offset, end_ms: l.end_ms + offset }));
+  freshMarks(copies);
+  src.forEach((l, i) => copyTranslations(p, l.id, copies[i].id));
+  return regroup(p, [], () => { p.lines.push(...copies); return copies.map((l) => l.id); });
 }
 
 // 整組平移，撞到頭尾時整組一起停，保持彼此的間距。
@@ -262,7 +315,16 @@ export function trimLines(p, ids, edge, deltaMs) {
   return d;
 }
 
-export function splitLine(p, id, atMs) {
+// 在同一個時間點切開這幾句。合唱整組切開後，前後各自仍是一組。回傳右半邊的 id。
+export function splitLines(p, ids, atMs) {
+  return regroup(p, ids, () => {
+    const made = ids.map((id) => splitLine(p, id, atMs)).filter((id) => id !== null);
+    freshMarks(p.lines.filter((l) => made.includes(l.id)));
+    return made;
+  });
+}
+
+function splitLine(p, id, atMs) {
   const l = p.lines.find((x) => x.id === id);
   const at = Math.round(atMs);
   if (!l || at - l.start_ms < LIMITS.minLineMs || l.end_ms - at < LIMITS.minLineMs) return null;
@@ -279,7 +341,7 @@ export function splitLine(p, id, atMs) {
 }
 
 // 每個角色各自把選取的台詞合成一句，只選到一句的角色不變。
-// 回傳合併後的選取；沒有可合併的回傳 null，任何一句會超過字數上限時回傳 'long'，兩者都不改動。
+// 回傳合併後的選取。沒有可合併的回傳 null，台詞或譯文會超過字數上限時回傳 'long' 或 'long-translation'，都不改動。
 export function mergeLines(p, ids) {
   const groups = p.characters
     .map((c) => sortLines(p.lines.filter((l) => l.character === c.id && ids.includes(l.id))))
@@ -287,6 +349,14 @@ export function mergeLines(p, ids) {
   if (!groups.length) return null;
   const join = (list) => list.map((t) => t.trim()).filter(Boolean).join(' ');
   if (groups.some((g) => join(g.map((l) => l.text)).length > LIMITS.lineText)) return 'long';
+  const tooLong = (byId) => groups.some((g) => join(g.map((l) => byId[l.id]?.text ?? '')).length > LIMITS.translation);
+  if (Object.values(p.translations ?? {}).some(tooLong)) return 'long-translation';
+  regroup(p, ids, () => mergeGroups(p, groups, join));
+  const left = new Set(p.lines.map((l) => l.id));
+  return ids.filter((id) => left.has(id));
+}
+
+function mergeGroups(p, groups, join) {
   const drop = new Set();
   for (const g of groups) {
     const [keep, ...rest] = g, text = join(g.map((l) => l.text));
@@ -300,10 +370,11 @@ export function mergeLines(p, ids) {
     }
     keep.end_ms = Math.max(...g.map((l) => l.end_ms));
     keep.text = text;
+    const mark = g.find((l) => l.together)?.together; // 前半句沒有記號時，用後半句的
+    if (mark) keep.together = mark;
     for (const l of rest) drop.add(l.id);
   }
   p.lines = p.lines.filter((l) => !drop.has(l.id));
-  return ids.filter((id) => !drop.has(id));
 }
 
 export function replaceText(p, ids, find, to) {

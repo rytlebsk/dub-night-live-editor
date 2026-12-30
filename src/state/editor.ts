@@ -66,9 +66,10 @@ export function adopt(id: string, p: Project, hash: string) {
 export function close() { state.id = null; state.project = null; }
 
 // 每次修改後呼叫。key 相同的連續修改（打字、拉滑桿）合併成一步復原。
+// 回傳有沒有真的改變。
 export function commit(key: string | null = null) {
   const s = snapshot();
-  if (s === history.now) return;
+  if (s === history.now) return false;
   const merge = key !== null && key === lastKey && Date.now() - lastAt < 1200 && history.at > 0 && history.now !== sealed;
   let at = history.at;
   steps.length = at + 1;
@@ -76,6 +77,7 @@ export function commit(key: string | null = null) {
   else { steps.push(s); at++; if (steps.length > 300) { steps.shift(); at--; } }
   lastKey = key; lastAt = Date.now();
   sync(at);
+  return true;
 }
 
 export function step(d: -1 | 1) {

@@ -85,8 +85,8 @@ test('上下換角色：整組一起動，超出邊界時整組不動', () => {
 
 test('切開再合併會回到原本的範圍', () => {
   const p = project([line('x', 0, 1000, 'a', '一二三四')]);
-  assert.equal(core.splitLine(p, 'x', 50), null);
-  const right = core.splitLine(p, 'x', 500);
+  assert.deepEqual(core.splitLines(p, ['x'], 50), []);
+  const [right] = core.splitLines(p, ['x'], 500);
   assert.deepEqual(p.lines.map((l) => l.text), ['一二', '三四']);
   assert.deepEqual(core.mergeLines(p, ['x', right]), ['x']);
   assert.deepEqual([p.lines.length, p.lines[0].start_ms, p.lines[0].end_ms], [1, 0, 1000]);
@@ -112,6 +112,65 @@ test('合併後太長就不動', () => {
   const p = project([line('x', 0, 1000, 'a', '字'.repeat(200)), line('y', 1000, 2000, 'a', '字'.repeat(200))]);
   assert.equal(core.mergeLines(p, ['x', 'y']), 'long');
   assert.equal(p.lines.length, 2);
+});
+
+/* ---------- 合唱記號 ---------- */
+const units = (p) => core.chorusUnits(p.lines).filter((u) => u.length > 1).map((u) => u.map((l) => l.character).join('')).sort();
+const marks = (p) => p.lines.filter((l) => l.together).length;
+const choir = (n = 3, mark = 'T') => {
+  const p = project(['a', 'b', 'c', 'd'].slice(0, n).map((c) => ({ ...line(`${c}1`, 0, 1000, c, '一起來唱'), together: mark })));
+  p.characters.push({ id: 'c', name: '丙', color: '#35e0ff' }, { id: 'd', name: '丁', color: '#b98cff' });
+  return p;
+};
+
+test('合唱記號：記號、時間、文字都相同而且角色不同才是一組', () => {
+  assert.deepEqual(units(choir()), ['abc']);
+  for (const change of [{ start_ms: 1 }, { end_ms: 999 }, { text: '一起來唱 ' }, { together: 'U' }, { together: undefined }]) { const p = choir(); Object.assign(p.lines[1], change); assert.deepEqual(units(p), ['ac'], JSON.stringify(change)); }
+  const p = choir(); p.lines[1].character = 'a'; assert.deepEqual(units(p), ['ac']);
+  assert.deepEqual(units(choir(3, '')), []);
+});
+test('合唱記號：複製給角色和往下複製', () => {
+  let p = choir(1, ''); core.copyToCharacters(p, ['a1'], ['b', 'c']); assert.deepEqual(units(p), ['abc']);
+  p = choir(2); core.copyToCharacters(p, ['a1'], ['c']); assert.deepEqual([units(p), p.lines[2].together], [['abc'], 'T']); // 加入原本的那一組
+  p = choir(1, ''); let ids = ['a1']; for (let i = 0; i < 3; i++) ids = core.copyDown(p, ids).ids; assert.deepEqual(units(p), ['abcd']);
+  p = choir(2, ''); core.copyDown(p, ['a1']); assert.deepEqual(units(p), ['abc']); // 舊專案沒有記號的同一句也一起標
+  p = choir(2, ''); assert.deepEqual(core.copyToCharacters(p, ['a1'], ['a', 'b']), []); assert.deepEqual(units(p), ['ab']);
+  p = choir(2, ''); p.lines[1].start_ms = 20; core.copyToCharacters(p, ['a1'], ['b', 'c']); assert.deepEqual([units(p), p.lines[1].start_ms], [['ac'], 20]); // 時間差一點的不算同一組，也不會被改
+  p = project([line('x', 0, 1000), line('y', 2000, 3000)]); core.copyToCharacters(p, ['x', 'y'], ['b']); assert.equal(new Set(p.lines.map((l) => l.together)).size, 2); // 兩句各自一組
+});
+test('合唱記號：切開整組後前後各一組，只切一句時拆開', () => {
+  let p = choir(); const made = core.splitLines(p, ['a1', 'b1', 'c1'], 500);
+  assert.deepEqual([units(p), made.length, new Set(p.lines.map((l) => l.together)).size], [['abc', 'abc'], 3, 2]);
+  assert.deepEqual([core.mergeLines(p, p.lines.map((l) => l.id)).length, units(p), marks(p)], [3, ['abc'], 3]);
+  p = choir(); core.splitLines(p, ['a1'], 500); assert.deepEqual([units(p), marks(p)], [['bc'], 2]);
+  p = choir(2); core.splitLines(p, ['a1'], 500); assert.deepEqual([units(p), marks(p)], [[], 0]);
+});
+test('合唱記號：再製出新的一組，原本的不變；只再製一句就沒有記號', () => {
+  let p = choir(); core.duplicateLines(p, ['a1', 'b1', 'c1'], 3000); assert.deepEqual([units(p), new Set(p.lines.map((l) => l.together)).size, p.lines[0].together], [['abc', 'abc'], 2, 'T']);
+  p = choir(); core.duplicateLines(p, ['a1'], 3000); assert.deepEqual([units(p), marks(p)], [['abc'], 3]);
+  p = choir(); core.duplicateLines(p, ['a1', 'b1'], 0); assert.deepEqual(units(p), ['ab', 'abc']); // 時間相同也不會混在一起
+});
+test('合唱記號：合併、換角色、刪除', () => {
+  const two = () => { const p = choir(); p.lines.push(...['a', 'b', 'c'].map((c) => ({ ...line(`${c}2`, 1000, 2000, c, '好嗎'), together: 'U' }))); return p; };
+  let p = two(); core.mergeLines(p, ['a1', 'a2', 'b1', 'b2']); assert.deepEqual([units(p), marks(p)], [['ab'], 2]);
+  p = two(); for (const l of p.lines) if (l.together === 'T') delete l.together; core.mergeLines(p, p.lines.map((l) => l.id)); assert.deepEqual(units(p), ['abc']); // 只有後半句有記號
+  p = choir(); core.moveLanes(p, ['a1', 'b1', 'c1'], 1); assert.deepEqual(units(p), ['bcd']);
+  p = choir(); core.assignLines(p, ['a1'], 'd'); assert.deepEqual(units(p), ['dbc']);
+  p = choir(); core.assignLines(p, ['a1'], 'b'); assert.deepEqual([units(p), marks(p)], [['bc'], 2]);
+  p = choir(); core.assignLines(p, ['a1', 'b1', 'c1'], 'a'); assert.equal(marks(p), 0);
+  p = choir(); core.removeLines(p, ['b1']); assert.deepEqual([units(p), marks(p)], [['ac'], 2]);
+  core.removeLines(p, ['a1']); assert.equal('together' in p.lines[0], false);
+});
+test('合唱記號：一句一句調整時間時留著，調成一樣就恢復同一組；不相關的句子不動', () => {
+  const p = choir(); p.lines.push({ ...line('lone', 5000, 6000), together: 'Z' });
+  core.shiftLines(p, ['a1'], 100); assert.deepEqual([units(p), marks(p)], [['bc'], 4]);
+  core.shiftLines(p, ['b1', 'c1'], 100); assert.deepEqual(units(p), ['abc']);
+  core.removeLines(p, ['a1']); assert.equal(p.lines.find((l) => l.id === 'lone').together, 'Z');
+});
+test('合併後譯文會超過 500 字就不動', () => {
+  const p = project([line('x', 0, 1000), line('y', 1000, 2000)]), before = structuredClone(p.lines);
+  p.translations = { en: { x: { text: 'a'.repeat(300), src: 'x' }, y: { text: 'b'.repeat(200), src: 'y' } } };
+  assert.equal(core.mergeLines(p, ['x', 'y']), 'long-translation'); assert.deepEqual(p.lines, before);
 });
 
 test('SRT 匯出再匯入，角色與時間不變', () => {

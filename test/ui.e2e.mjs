@@ -428,6 +428,15 @@ test('多選上下拖：保持相對位置，到邊界停住', async () => {
   await page.mouse.move(at.x + 6, l2.y, { steps: 4 }); await page.mouse.up(); assert.deepEqual([await laneOf('l1'), await laneOf('l2')], ['c2', 'c3']);
   await key('Control+z'); assert.deepEqual([await laneOf('l1'), await laneOf('l2')], ['c1', 'c2']); assert.ok(await page.locator('#undo').isDisabled());
 });
+test('合唱記號：拖走一句換角色就拆開，復原後恢復；沒動過的專案存檔後台詞和翻譯不變', async () => {
+  await open('rich'); const was = await disk('rich'); await tab('專案資訊'); await page.locator('#pane').getByLabel('標題').fill('只改標題'); await save();
+  const now = await disk('rich'); assert.deepEqual([now.title, now.lines, now.translations], ['只改標題', was.lines, was.translations]);
+  await open(); const marks = async () => { await save(); return (await disk()).lines.filter((l) => l.text === '等等我們！' && l.together).length; };
+  await blk('l1').click(); await key('Control+d'); assert.equal(await marks(), 2);
+  await page.locator('.lane[data-char=c2] .blk.on').click(); const from = mid(await page.locator('.lane[data-char=c2] .blk.on').boundingBox()), to = mid(await page.locator('.lane[data-char=c1]').boundingBox());
+  await drag(from, { x: from.x + 60, y: to.y }); assert.equal(await marks(), 0);
+  await key('Control+z'); assert.equal(await marks(), 2);
+});
 test('多選：[ ] 各自對齊並略過太短的，檢視欄調整開頭結尾', async () => {
   await open(); const [a, b] = [await span('l1'), await span('l2')];
   await pick('l1', 'l2'); await seekTo(6000); await key('['); await toast('略過 1 句');
@@ -784,6 +793,7 @@ test('複製給角色（合唱）', async () => {
   await open(); await row('l1').locator('.who').click(); const go = () => insp(page).getByRole('button', { name: '複製給角色…' }).click();
   await go(); await page.locator('#dialog').getByLabel('檸檬').check(); await dlg('複製給勾選的角色').click(); await toast('新增了 1 句'); assert.equal(await count(), 12);
   await go(); await dlg('所有角色').click(); await toast('新增了 1 句'); assert.equal(await count(), 13);
+  await save(); const marks = (await disk()).lines.filter((l) => l.text === '等等我們！').map((l) => l.together); assert.equal(marks.length, 3); assert.ok(marks[0] && new Set(marks).size === 1); // 遊戲認得出是同一組
   await go(); await key('Escape'); await until(() => page.locator('#dialog').evaluate((d) => d.open), false); assert.equal(await count(), 13);
 });
 
