@@ -857,7 +857,8 @@ test('CSV 匯出（兩種）、匯入翻譯、編碼錯誤', async () => {
   await toast('台詞改了 1 句，ja 翻譯 4 句，略過 1 列對不上的'); await row('l1').locator('.who').click(); assert.match(await insp(page).textContent(), /翻譯（ja）待って/);
   await save(); assert.deepEqual((await disk()).translations.ja.l11, { text: '歌おう', src: '一起唱！' });
   await chooseFile('匯入 CSV', { name: 'b.csv', mimeType: 'text/csv', buffer: Buffer.from([0x69, 0x64, 0xff, 0xfe]) }); await page.getByText('檔案不是 UTF-8 編碼').waitFor(); await dlg('關閉').click();
-  await chooseFile('匯入 CSV', { name: 'c.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n1,2') }); await page.getByText('找不到 id 欄').waitFor();
+  await chooseFile('匯入 CSV', { name: 'c.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n1,2') }); await page.getByText('找不到 id 欄').waitFor(); await dlg('關閉').click();
+  await chooseFile('匯入 CSV', { name: 'd.csv', mimeType: 'text/csv', buffer: Buffer.from(`id,ja\nl1,${'あ'.repeat(501)}`) }); await page.getByText('日文有 1 句譯文超過 500 字').waitFor(); await dlg('關閉').click(); assert.equal(await page.locator('#save-state').textContent(), '已存檔');
 });
 
 /* ---------- 存檔 ---------- */

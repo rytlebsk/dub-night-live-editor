@@ -639,6 +639,10 @@ export function applyCsv(p, text) {
     .map((c) => [c.code, wanted(c.col, (l) => p.translations?.[c.code]?.[l.id]?.text ?? '')]);
   const texts = original ? wanted(original.col, (l) => l.text.trim()) : new Map();
   if ([...texts.values()].some((v) => v.length > LIMITS.lineText)) return { error: `有台詞超過 ${LIMITS.lineText} 字` };
+  for (const [code, plan] of plans) {
+    const over = sortLines(p.lines).filter((l) => plan.get(l.id)?.length > LIMITS.translation && plan.get(l.id) !== p.translations?.[code]?.[l.id]?.text);
+    if (over.length) return { error: `${languageName(code)}有 ${over.length} 句譯文超過 ${LIMITS.translation} 字，第一句在 ${fmt(over[0].start_ms)}。請縮短後再匯入一次，這次沒有匯入任何內容` };
+  }
   for (const l of p.lines) {
     const v = texts.get(l.id);
     if (v && v !== l.text.trim()) { l.text = v; l.draft = false; done.original++; }

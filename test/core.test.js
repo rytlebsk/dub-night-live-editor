@@ -294,6 +294,12 @@ test('角色顏色：16 個都不同，分得開，上面的字看得清楚', ()
   assert.equal(all.length, core.LIMITS.characters);
   for (const [i, a] of all.entries()) { assert.ok((light(a) + 0.05) / (ink + 0.05) > 4.5, core.CAST_COLORS[i]); for (const [j, b] of all.entries()) if (j < i) assert.ok(Math.hypot(...a.map((v, k) => v - b[k])) > 45, `${core.CAST_COLORS[i]} ${core.CAST_COLORS[j]}`); }
 });
+test('CSV：譯文超過 500 字時說明是哪一種語言、哪一句，什麼都不匯入', () => {
+  const p = song(), before = structuredClone(p), csv = (n) => `id,ja,en\na1,あそぼう,ok\na2,,${'x'.repeat(n)}`;
+  assert.match(core.applyCsv(p, csv(501)).error, /英文有 1 句譯文超過 500 字，第一句在 0:02\.000/); assert.deepEqual(p, before);
+  assert.deepEqual(core.applyCsv(p, csv(500)).translated, { en: 3 });
+  p.translations.en.a2.text = 'y'.repeat(600); assert.equal(core.applyCsv(p, core.toCsv(p)).error, undefined); // 原本就過長、這次沒改的不擋
+});
 test('自訂標籤', () => {
   assert.equal(core.cleanTag('#雲原神'), '雲原神');
   assert.equal(core.cleanTag('  Genshin Impact '), 'genshin-impact');
