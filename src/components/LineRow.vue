@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { LIMITS, fmt, type Line } from '../core/core.js';
 import { characterOf, clickLine, commit, jumpTo, select } from '../state/editor';
 import { playSelection } from '../state/lines';
+import { t } from '../i18n';
 
 const { line, on } = defineProps<{ line: Line; on: boolean; now: boolean }>();
 const character = computed(() => characterOf(line.character));
@@ -31,7 +32,7 @@ function move(e: KeyboardEvent) {
     <span class="num">{{ fmt(line.start_ms) }}</span>
     <span class="who">{{ character.name }}</span>
     <input
-      type="text" :value="text" :maxlength="LIMITS.lineText" aria-label="台詞文字" placeholder="（沒有文字）"
+      type="text" :value="text" :maxlength="LIMITS.lineText" :aria-label="t('lines.textLabel')" :placeholder="t('common.noText')"
       @click.stop="$event.altKey && jumpTo(line.id)" @dblclick.stop @focus="on || select([line.id])" @input="type" @keydown="move"
     >
   </div>

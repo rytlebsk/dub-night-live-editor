@@ -8,6 +8,7 @@ import { record } from '../lib/log';
 import { openDialog } from '../state/dialogs';
 import { commit, project, select, sorted, state } from '../state/editor';
 import { grabPortrait, uploadPortrait } from '../state/portrait';
+import { t } from '../i18n';
 
 const { LIMITS } = core;
 const full = computed(() => project.value.characters.length >= LIMITS.characters);
@@ -30,7 +31,7 @@ async function swap(i: number, j: number, e: Event) {
 function add() {
   record('addCharacter');
   const list = project.value.characters, n = list.length + 1, used = new Set(list.map((c) => c.color));
-  list.push({ id: `c${n}-${core.uid().slice(0, 3)}`, name: `角色 ${n}`, color: core.CAST_COLORS.find((c) => !used.has(c)) ?? core.CAST_COLORS[0]! });
+  list.push({ id: `c${n}-${core.uid().slice(0, 3)}`, name: t('cast.newName', { n }), color: core.CAST_COLORS.find((c) => !used.has(c)) ?? core.CAST_COLORS[0]! });
   commit();
 }
 
@@ -53,23 +54,23 @@ async function remove(c: Character) {
 <template>
   <div v-for="(c, i) in project.characters" :key="c.id" class="cast" :style="{ '--c': c.color }">
     <img v-if="c.portrait" class="face" alt="" :src="mediaUrl(state.id!, c.portrait)">
-    <div v-else class="face">沒有頭像</div>
+    <div v-else class="face">{{ t('cast.noPortrait') }}</div>
     <div>
       <div class="r">
-        <input type="color" :value="c.color" :aria-label="`${c.name}的顏色`" @input="edit(c, 'color', $event)">
-        <input type="text" :value="c.name" :maxlength="LIMITS.characterName" aria-label="角色名稱" @input="edit(c, 'name', $event)">
-        <button :disabled="!count(c)" title="選取這個角色的所有台詞" @click="select(linesOf.get(c.id)!.map((l) => l.id))">{{ count(c) }} 句</button>
+        <input type="color" :value="c.color" :aria-label="t('cast.colorLabel', { name: c.name })" @input="edit(c, 'color', $event)">
+        <input type="text" :value="c.name" :maxlength="LIMITS.characterName" :aria-label="t('cast.nameLabel')" @input="edit(c, 'name', $event)">
+        <button :disabled="!count(c)" :title="t('cast.selectLines')" @click="select(linesOf.get(c.id)!.map((l) => l.id))">{{ t('cast.lineCount', { count: count(c) }) }}</button>
       </div>
       <div class="r">
-        <button @click="grabPortrait(c)">從畫面擷取頭像</button>
-        <button @click="uploadPortrait(c)">上傳圖片</button>
-        <button :disabled="i === 0" :aria-label="`${c.name}往上移`" @click="swap(i, i - 1, $event)">↑</button>
-        <button :disabled="i === project.characters.length - 1" :aria-label="`${c.name}往下移`" @click="swap(i, i + 1, $event)">↓</button>
-        <button :disabled="project.characters.length < 2" @click="remove(c)">刪除</button>
+        <button @click="grabPortrait(c)">{{ t('cast.grab') }}</button>
+        <button @click="uploadPortrait(c)">{{ t('cast.upload') }}</button>
+        <button :disabled="i === 0" :aria-label="t('cast.upLabel', { name: c.name })" @click="swap(i, i - 1, $event)">↑</button>
+        <button :disabled="i === project.characters.length - 1" :aria-label="t('cast.downLabel', { name: c.name })" @click="swap(i, i + 1, $event)">↓</button>
+        <button :disabled="project.characters.length < 2" @click="remove(c)">{{ t('cast.remove') }}</button>
       </div>
     </div>
   </div>
   <div class="tools" style="margin-top: 12px">
-    <button :disabled="full" @click="add">{{ full ? `最多 ${LIMITS.characters} 個角色` : '新增角色' }}</button>
+    <button :disabled="full" @click="add">{{ full ? t('cast.full', { max: LIMITS.characters }) : t('cast.add') }}</button>
   </div>
 </template>

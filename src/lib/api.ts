@@ -1,5 +1,6 @@
 import type { Project } from '../core/core.js';
 import type { LogEvent } from './log';
+import { t } from '../i18n';
 
 export interface Status { projectsDir: string; found: boolean; gameRunning: boolean }
 export interface ProjectSummary {
@@ -27,9 +28,9 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
       method, headers: { 'X-DNL-Editor': '1' },
       body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
     });
-  } catch { throw new ApiError('連不上編輯器的伺服器，請確認它的視窗還開著', 'offline'); }
+  } catch { throw new ApiError(t('errors.offline'), 'offline'); }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.message ?? `錯誤 ${res.status}`, data.error);
+  if (!res.ok) throw new ApiError(data.message ?? t('errors.unknown', { status: res.status }), data.error);
   return data as T;
 }
 

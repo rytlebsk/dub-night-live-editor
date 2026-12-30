@@ -9,6 +9,7 @@ import { playing, positionMs } from '../../state/playback';
 import { ROW, box, fit, forgetWidth, headWidth, innerWidth, dragging, forgetAnchor, placeOf, resized, scale, scrollLeft, snap, viewWidth, xOf, zoom, zoomTo, zoomToSlider } from '../../state/timeline';
 import TimelineLane from './TimelineLane.vue';
 import WaveformCanvas from './WaveformCanvas.vue';
+import { t } from '../../i18n';
 
 const el = useTemplateRef('el');
 const resize = new ResizeObserver(([entry]) => void resized(entry!.contentRect.width));
@@ -71,18 +72,18 @@ function onWheel(e: WheelEvent) {
 <template>
   <section class="timeline">
     <div class="tl-bar">
-      <button id="add" :title="hint('add')" @click="addLine()">新增台詞</button>
-      <button id="split" :title="hint('split')" @click="split">在播放點切開</button>
+      <button id="add" :title="hint('add')" @click="addLine()">{{ t('timeline.add') }}</button>
+      <button id="split" :title="hint('split')" @click="split">{{ t('timeline.split') }}</button>
       <span class="grow" />
-      <label class="check"><input id="snap" v-model="snap" type="checkbox"> 吸附</label>
-      <label>縮放 <input id="zoom" type="range" min="0" max="100" :value="zoom" @input="slide"></label>
-      <button id="fit" class="quiet" @click="fit">顯示全長</button>
+      <label class="check"><input id="snap" v-model="snap" type="checkbox"> {{ t('timeline.snap') }}</label>
+      <label>{{ t('timeline.zoom') }} <input id="zoom" type="range" min="0" max="100" :value="zoom" @input="slide"></label>
+      <button id="fit" class="quiet" @click="fit">{{ t('timeline.fit') }}</button>
     </div>
     <div id="tl" ref="el" tabindex="-1" @scroll="scrollLeft = el!.scrollLeft" @pointerdown="onPointerDown" @pointermove="forgetAnchor" @wheel="onWheel">
       <div id="tl-in" :style="{ width: `${innerWidth}px` }">
         <WaveformCanvas />
         <div v-if="cues.length" class="lane" style="height: 25px">
-          <div class="hd dim">影片字幕</div>
+          <div class="hd dim">{{ t('timeline.cues') }}</div>
           <div v-for="(c, i) in cues" :key="i" class="cue" :title="c.text" :style="c.style">{{ c.text }}</div>
         </div>
         <TimelineLane v-for="lane in lanes" :key="lane.character.id" v-bind="lane" />

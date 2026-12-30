@@ -4,6 +4,7 @@ import { fmt } from '../../core/core.js';
 import { project } from '../../state/editor';
 import { peaks } from '../../state/playback';
 import { WAVE_HEIGHT as H, scale, scrollLeft, viewWidth } from '../../state/timeline';
+import { t } from '../../i18n';
 
 const STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 30, 60];
 const MID = 40, AMP = 20;
@@ -52,7 +53,7 @@ function drawWave(g: CanvasRenderingContext2D, w: number, pps: number, t0: numbe
 
 <template>
   <div class="lane top" :style="{ height: `${H + 1}px` }">
-    <div class="hd dim">人聲波形</div>
+    <div class="hd dim">{{ t('timeline.waveform') }}</div>
     <canvas ref="canvas" :height="H" />
   </div>
 </template>

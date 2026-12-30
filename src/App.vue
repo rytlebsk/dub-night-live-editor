@@ -9,9 +9,10 @@ import { dirty, state, view } from './state/editor';
 import { api } from './lib/api';
 import { openProject, showShelf } from './state/session';
 import { startUpdates } from './state/updates';
+import { t } from './i18n';
 
 watchEffect(() => {
-  document.title = state.project ? `${dirty.value ? '● ' : ''}${state.project.title || '專案'}` : 'Dub Night Live 專案編輯器';
+  document.title = state.project ? `${dirty.value ? '● ' : ''}${state.project.title || t('common.untitledWindow')}` : t('common.windowTitle');
 });
 
 onMounted(async () => {
@@ -25,7 +26,7 @@ onMounted(async () => {
 <template>
   <EditorView v-if="view === 'editor'" />
   <template v-else>
-    <header class="bar plain">Dub Night Live 編輯器</header>
+    <header class="bar plain">{{ t('common.appName') }}</header>
     <ShelfView v-if="view === 'shelf'" />
   </template>
   <DialogHost />

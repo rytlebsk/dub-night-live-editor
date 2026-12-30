@@ -9,6 +9,7 @@ import { startClock } from '../state/playback';
 import { browseBackups, leave, save } from '../state/session';
 import LayoutMenu from './LayoutMenu.vue';
 import PanelDock from './PanelDock.vue';
+import { t } from '../i18n';
 
 useShortcuts();
 const small = window.matchMedia('(max-width: 720px)'); // 和 style.css 的單欄版面一致
@@ -22,16 +23,16 @@ onUnmounted(() => { for (const stop of stops) stop(); });
 <template>
   <main id="editor">
     <header class="bar">
-      <button id="back" class="quiet" @click="leave">← 專案</button>
-      <h1 id="title">{{ project.title || '（沒有標題）' }}</h1>
+      <button id="back" class="quiet" @click="leave">{{ t('header.back') }}</button>
+      <h1 id="title">{{ project.title || t('common.noTitle') }}</h1>
       <span id="save-state" role="status">{{ saveStatus }}</span>
       <span class="grow" />
-      <button id="undo" class="quiet" :title="hint('undo')" :disabled="!canUndo" @click="step(-1)">復原</button>
-      <button id="redo" class="quiet" :title="hint('redo')" :disabled="!canRedo" @click="step(1)">重做</button>
+      <button id="undo" class="quiet" :title="hint('undo')" :disabled="!canUndo" @click="step(-1)">{{ t('header.undo') }}</button>
+      <button id="redo" class="quiet" :title="hint('redo')" :disabled="!canRedo" @click="step(1)">{{ t('header.redo') }}</button>
       <LayoutMenu v-if="!narrow" />
-      <button id="backups" class="quiet" @click="browseBackups">備份</button>
-      <button id="settings" class="quiet" :title="hint('settings')" @click="showSettings()">設定</button>
-      <button id="save" class="primary" :title="hint('save')" :disabled="!dirty || state.saving" @click="save()">存檔</button>
+      <button id="backups" class="quiet" @click="browseBackups">{{ t('header.backups') }}</button>
+      <button id="settings" class="quiet" :title="hint('settings')" @click="showSettings()">{{ t('common.settings') }}</button>
+      <button id="save" class="primary" :title="hint('save')" :disabled="!dirty || state.saving" @click="save()">{{ t('common.save') }}</button>
     </header>
     <PanelDock />
   </main>

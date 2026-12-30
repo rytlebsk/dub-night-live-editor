@@ -5,6 +5,7 @@ import { dirty, markSaved, snapshot, state } from './editor';
 import { arranging } from './panels';
 import { settings } from './settings';
 import { dragging } from './timeline';
+import { t } from '../i18n';
 
 const GAME_CHECK_MS = 5000;
 type Issue = 'game' | 'changed' | 'failed';
@@ -61,10 +62,10 @@ export function startAutosave() {
 
 const clock = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
 export const saveStatus = computed(() => {
-  if (state.saving) return '存檔中…';
-  if (settings.autosave && auto.issue === 'changed') return '專案在別處被改過，已停止自動存檔';
-  if (!dirty.value) return auto.at ? `已自動存檔 ${clock.format(auto.at)}` : '已存檔';
-  if (settings.autosave && auto.issue === 'game') return '遊戲執行中，暫停自動存檔';
-  if (settings.autosave && auto.issue === 'failed') return `自動存檔失敗：${auto.message}`;
-  return '有修改還沒存檔';
+  if (state.saving) return t('saveStatus.saving');
+  if (settings.autosave && auto.issue === 'changed') return t('saveStatus.changedElsewhere');
+  if (!dirty.value) return auto.at ? t('saveStatus.autoSaved', { time: clock.format(auto.at) }) : t('saveStatus.saved');
+  if (settings.autosave && auto.issue === 'game') return t('saveStatus.gameRunning');
+  if (settings.autosave && auto.issue === 'failed') return t('saveStatus.failed', { reason: auto.message });
+  return t('saveStatus.unsaved');
 });

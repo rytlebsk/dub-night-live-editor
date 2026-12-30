@@ -1,4 +1,6 @@
 // core.js 的型別。規則本身沿用原版，不在這裡重寫。
+import type zhTW from '../i18n/zh-TW';
+
 export interface FxUnit { tool: string; params: Record<string, number> }
 
 export interface Line {
@@ -58,13 +60,14 @@ export type CsvResult =
 export const LIMITS: Readonly<Record<'title' | 'description' | 'characterName' | 'lineText' | 'translation' | 'characters' | 'lines' | 'tags'
   | 'customTags' | 'fx' | 'minLineMs' | 'shortLineMs', number>>;
 export const CAST_COLORS: readonly string[];
-export const TAGS: Readonly<Record<string, string>>;
-export const FX: Readonly<Record<string, { name: string; params: string[] }>>;
-export const FX_PARAMS: Readonly<Record<string, string>>;
-export const FX_DEFAULTS: Readonly<Record<string, number>>;
+export const TAGS: readonly (keyof typeof zhTW.tags)[];
+export type FxTool = keyof typeof zhTW.effects.names;
+export type FxParam = keyof typeof zhTW.effects.params;
+export const FX: Readonly<Record<FxTool, readonly FxParam[]>>;
+export const FX_DEFAULTS: Readonly<Record<FxParam, number>>;
 export const EDITABLE: readonly EditableKey[];
 
-export function newFx(tool: string): FxUnit;
+export function newFx(tool: FxTool): FxUnit;
 export function uid(): string;
 export function clamp(v: number, lo: number, hi: number): number;
 export function sortLines<T extends { start_ms: number; end_ms: number }>(lines: readonly T[]): T[];
@@ -92,7 +95,7 @@ export function linesFromCues(p: Project, cues: readonly Cue[], character: strin
 export function toSrt(p: Project): string;
 export function parseSrt(text: string, characters?: readonly Character[]): Cue[];
 export function cleanTag(raw: string): string | null;
-export const LANGUAGES: Readonly<Record<string, string>>;
+export const LANGUAGES: readonly (keyof typeof zhTW.languages)[];
 export function languageName(code: string): string;
 export function sameLanguage(a: string, b: string): boolean;
 export function lineGroups(p: Project): Line[][];

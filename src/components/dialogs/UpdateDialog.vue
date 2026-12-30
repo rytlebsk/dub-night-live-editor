@@ -2,16 +2,17 @@
 import type { Release } from '../../lib/api';
 import type { Action } from '../../state/dialogs';
 import DialogFrame from './DialogFrame.vue';
+import { t } from '../../i18n';
 
 defineProps<{ found: Release }>();
 defineEmits<{ done: [value: unknown] }>();
-const ACTIONS: Action<'now' | 'skip'>[] = [{ label: '略過這一版', value: 'skip' }, { label: '稍後', value: null, focus: true }, { label: '更新並重開', value: 'now', primary: true }];
+const actions: Action<'now' | 'skip'>[] = [{ label: t('update.skip'), value: 'skip' }, { label: t('update.later'), value: null, focus: true }, { label: t('update.now'), value: 'now', primary: true }];
 </script>
 
 <template>
-  <DialogFrame :title="`有新版 ${found.version}`" :actions="ACTIONS" @pick="$emit('done', $event)">
+  <DialogFrame :title="t('update.title', { version: found.version })" :actions="actions" @pick="$emit('done', $event)">
     <!-- 說明來自網路，只當成純文字顯示 -->
     <p v-if="found.notes" class="notes">{{ found.notes }}</p>
-    <p class="dim">按「更新並重開」才會開始下載。專案、備份和設定都不會變。</p>
+    <p class="dim">{{ t('update.text') }}</p>
   </DialogFrame>
 </template>

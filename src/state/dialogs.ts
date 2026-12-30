@@ -1,5 +1,6 @@
 import { ref, shallowRef, type Component } from 'vue';
 import ConfirmDialog from '../components/dialogs/ConfirmDialog.vue';
+import { t } from '../i18n';
 
 export interface Action<T = unknown> { label: string; value: T | null; primary?: boolean; focus?: boolean }
 interface OpenDialog { key: number; component: Component; props: Record<string, unknown>; resolve: (value: unknown) => void }
@@ -17,6 +18,6 @@ export function openDialog<T>(component: Component, props: Record<string, unknow
   });
 }
 
-export const CANCEL: Action<never> = { label: '取消', value: null };
-export const ask = <T = never>(title: string, text: string, actions: Action<T>[] = [{ label: '關閉', value: null }]) =>
+export const CANCEL: Action<never> = { get label() { return t('common.cancel'); }, value: null };
+export const ask = <T = never>(title: string, text: string, actions: Action<T>[] = [{ label: t('common.close'), value: null }]) =>
   openDialog<T>(ConfirmDialog, { title, text, actions });

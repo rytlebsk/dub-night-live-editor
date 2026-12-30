@@ -6,12 +6,13 @@ import { characterOf, clickLine, jumpTo, select, selection } from '../state/edit
 import { playSelection } from '../state/lines';
 import { entryOf, roomOf, startEditing, stopEditing, type } from '../state/translations';
 import TranslationFlags from './TranslationFlags.vue';
+import { list, t } from '../i18n';
 
 const { lines, code } = defineProps<{ lines: Line[]; code: string; now: boolean }>();
 const emit = defineEmits<{ move: [by: -1 | 1] }>();
 const first = computed(() => lines[0]!), ids = computed(() => lines.map((l) => l.id));
 const on = computed(() => ids.value.some((id) => selection.value.has(id)));
-const who = computed(() => lines.map((l) => characterOf(l.character).name).join('、'));
+const who = computed(() => list(lines.map((l) => characterOf(l.character).name)));
 const text = computed(() => entryOf(first.value, code)?.text ?? '');
 let focused = false;
 
@@ -37,9 +38,9 @@ function keydown(e: KeyboardEvent) {
   <div class="row translation" :class="{ on, now }" :data-id="first.id" :style="{ '--c': characterOf(first.character).color }" @click="clickLine(ids, $event)" @dblclick="playSelection">
     <span class="num">{{ fmt(first.start_ms) }}</span>
     <span class="who">{{ who }}</span>
-    <span class="source">{{ first.text.trim() || '（沒有文字）' }}</span>
+    <span class="source">{{ first.text.trim() || t('common.noText') }}</span>
     <textarea
-      rows="1" :value="text" :maxlength="roomOf(first, code)" :lang="code" aria-label="譯文" placeholder="（還沒翻譯）"
+      rows="1" :value="text" :maxlength="roomOf(first, code)" :lang="code" :aria-label="t('translations.textLabel')" :placeholder="t('translations.placeholder')"
       @click.stop="$event.altKey && jumpTo(ids)" @dblclick.stop @focus="focus" @blur="blur" @input="type(code, lines, $event)" @keydown="keydown"
     />
     <TranslationFlags :lines="lines" :code="code" />

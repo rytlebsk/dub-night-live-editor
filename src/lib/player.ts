@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { Project } from '../core/core.js';
 import StretchWorker from './stretchWorker?worker&inline';
 
@@ -78,7 +79,7 @@ export class Player {
     const fail = () => {
       if (this.worker !== worker) return;
       this.worker.terminate(); this.worker = null; this.wanted = null;
-      this.onError('這個速度的聲音沒有準備好，請再按一次播放');
+      this.onError(t('stage.speedFailed'));
     };
     worker.onerror = fail;
     worker.onmessage = ({ data }: MessageEvent<Float32Array<ArrayBuffer>[]>) => {

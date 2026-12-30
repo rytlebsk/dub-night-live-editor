@@ -5,6 +5,7 @@ import { commit } from '../../state/editor';
 import { codes, entryOf, roomOf, rowOf, startEditing, stopEditing, type as translate } from '../../state/translations';
 import TranslationFlags from '../TranslationFlags.vue';
 import TimeField from './TimeField.vue';
+import { t } from '../../i18n';
 
 const { line } = defineProps<{ line: Line }>();
 let focused = false;
@@ -21,16 +22,16 @@ function type(e: Event) {
 </script>
 
 <template>
-  <label class="field"><span>文字<span>{{ line.text.length }} / {{ LIMITS.lineText }}</span></span><textarea rows="3" :maxlength="LIMITS.lineText" :value="line.text" @input="type" /></label>
+  <label class="field"><span>{{ t('inspector.text') }}<span>{{ line.text.length }} / {{ LIMITS.lineText }}</span></span><textarea rows="3" :maxlength="LIMITS.lineText" :value="line.text" @input="type" /></label>
   <div v-for="code in codes" :key="code" class="field">
-    <span>{{ languageName(code) }}翻譯<span v-if="rowOf(line, code).length > 1">合唱 {{ rowOf(line, code).length }} 句一起改</span></span>
+    <span>{{ t('inspector.translation', { language: languageName(code) }) }}<span v-if="rowOf(line, code).length > 1">{{ t('inspector.chorusTogether', { count: rowOf(line, code).length }) }}</span></span>
     <textarea
-      rows="2" :value="entryOf(line, code)?.text ?? ''" :maxlength="roomOf(line, code)" :lang="code" :aria-label="`${languageName(code)}翻譯`" placeholder="（還沒翻譯）"
+      rows="2" :value="entryOf(line, code)?.text ?? ''" :maxlength="roomOf(line, code)" :lang="code" :aria-label="t('inspector.translation', { language: languageName(code) })" :placeholder="t('translations.placeholder')"
       @focus="focus(code)" @blur="blur" @input="translate(code, rowOf(line, code), $event)"
     />
     <TranslationFlags :lines="rowOf(line, code)" :code="code" />
   </div>
-  <TimeField :line="line" edge="start_ms" label="開始" />
-  <TimeField :line="line" edge="end_ms" label="結束" />
-  <p class="dim num" style="font-size: 12px; margin-bottom: 12px">長度 {{ ((line.end_ms - line.start_ms) / 1000).toFixed(3) }} 秒</p>
+  <TimeField :line="line" edge="start_ms" />
+  <TimeField :line="line" edge="end_ms" />
+  <p class="dim num" style="font-size: 12px; margin-bottom: 12px">{{ t('inspector.length', { seconds: ((line.end_ms - line.start_ms) / 1000).toFixed(3) }) }}</p>
 </template>

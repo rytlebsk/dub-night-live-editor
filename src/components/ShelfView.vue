@@ -2,24 +2,25 @@
 import { showSettings } from '../state/commands';
 import { openProject, shelf, showShelf } from '../state/session';
 import ProjectCard from './ProjectCard.vue';
+import { t } from '../i18n';
 </script>
 
 <template>
   <main id="shelf"><div class="page">
-    <button v-if="shelf" id="settings" class="quiet" @click="showSettings()">設定</button>
+    <button v-if="shelf" id="settings" class="quiet" @click="showSettings()">{{ t('common.settings') }}</button>
     <template v-if="shelf && 'error' in shelf">
-      <h1>無法讀取專案</h1>
+      <h1>{{ t('shelf.loadFailed') }}</h1>
       <p>{{ shelf.error }}</p>
-      <button @click="showShelf">再試一次</button>
+      <button @click="showShelf">{{ t('shelf.retry') }}</button>
     </template>
     <template v-else-if="shelf">
-      <h1>專案</h1>
-      <p>{{ shelf.status.found ? shelf.status.projectsDir : `找不到專案資料夾：${shelf.status.projectsDir}` }}</p>
-      <p v-if="shelf.status.gameRunning" class="note">遊戲正在執行。在這裡存檔前，請先在遊戲裡離開同一個專案，否則修改會被遊戲蓋掉。</p>
+      <h1>{{ t('shelf.title') }}</h1>
+      <p>{{ shelf.status.found ? shelf.status.projectsDir : t('shelf.folderMissing', { path: shelf.status.projectsDir }) }}</p>
+      <p v-if="shelf.status.gameRunning" class="note">{{ t('shelf.gameRunning') }}</p>
       <div v-if="shelf.projects.length" class="cards">
         <ProjectCard v-for="p in shelf.projects" :key="p.id" :project="p" @open="openProject(p.id)" />
       </div>
-      <div v-else class="empty">還沒有專案。請先在遊戲裡用影片建立一個，再回到這裡編輯。</div>
+      <div v-else class="empty">{{ t('shelf.empty') }}</div>
     </template>
   </div></main>
 </template>

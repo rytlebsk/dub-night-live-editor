@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { LIMITS, tooLongToSay, type Line } from '../core/core.js';
 import { entryOf, keep } from '../state/translations';
+import { t } from '../i18n';
 
 const { lines, code } = defineProps<{ lines: Line[]; code: string }>();
 const changed = computed(() => lines.map((l) => ({ line: l, entry: entryOf(l, code) })).find(({ line, entry }) => entry?.text.trim() && entry.src !== line.text)?.entry);
@@ -12,10 +13,10 @@ const over = computed(() => lines.some((l) => (entryOf(l, code)?.text.length ?? 
 <template>
   <div v-if="changed || long || over" class="flags">
     <template v-if="changed">
-      <span :title="`翻譯時的原文：${changed.src}`">原文已變更</span>
-      <button type="button" title="譯文仍然正確，不用改" @click.stop="keep(code, lines)" @dblclick.stop>保留目前翻譯</button>
+      <span :title="t('translations.flagChangedOld', { text: changed.src })">{{ t('translations.flagChanged') }}</span>
+      <button type="button" :title="t('translations.keepHint')" @click.stop="keep(code, lines)" @dblclick.stop>{{ t('translations.keep') }}</button>
     </template>
-    <span v-if="over">超過 {{ LIMITS.translation }} 字，遊戲發布時會截掉後面</span>
-    <span v-if="long">太長，可能來不及唸</span>
+    <span v-if="over">{{ t('translations.flagOver', { max: LIMITS.translation }) }}</span>
+    <span v-if="long">{{ t('translations.flagTooLong') }}</span>
   </div>
 </template>

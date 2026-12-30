@@ -10,6 +10,7 @@ import { stop } from './playback';
 import { confirmSaved } from './session';
 import { settings } from './settings';
 import { toast } from './toasts';
+import { t } from '../i18n';
 
 // 檢查、下載和驗證都在後端，這裡只負責問使用者。
 const HOUR_MS = 3600000, DOWNLOADS = 'https://github.com/rytlebsk/dub-night-live-editor/releases/latest';
@@ -33,10 +34,10 @@ watch([pending, view, current], () => {
 
 export async function startUpdates() {
   const update = (await api.about().catch(() => null))?.update;
-  if (update?.outcome === 'done') toast('已經更新到新版');
+  if (update?.outcome === 'done') toast(t('notices.updated'));
   if (update?.outcome === 'failed') {
     settings.skipVersion = update.version; // 不要每天都再試一次開不起來的版本，手動檢查還是可以
-    await tellFailure('已換回原本的版本', `新版 ${update.version} 沒有順利開啟，所以換回原本的版本。你的專案、備份和設定都沒有變。可以在「設定」的「問題回報」告訴我們。`);
+    await tellFailure(t('update.rolledBackTitle'), t('update.rolledBackText', { version: update.version }));
   }
   void autoCheck();
   setInterval(() => void autoCheck(), HOUR_MS);
@@ -56,14 +57,14 @@ const content = () => (state.project ? snapshot() : '');
 export const changedSinceAgreed = () => content() !== agreed;
 
 async function update(version: string) {
-  if (!await confirmSaved('要先存檔再更新嗎？更新時編輯器會重新開啟。')) return;
+  if (!await confirmSaved(t('saving.beforeUpdating'))) return;
   agreed = content();
   stop();
   const problem = await openDialog<string>(UpdateProgress, { version });
-  if (problem) await tellFailure('沒有更新', problem);
+  if (problem) await tellFailure(t('update.notDone'), problem);
 }
 async function tellFailure(title: string, text: string) {
-  if (await ask<true>(title, text, [{ label: '開啟下載頁', value: true }, { label: '關閉', value: null, primary: true }])) openDownloads();
+  if (await ask<true>(title, text, [{ label: t('settings.openDownloads'), value: true }, { label: t('common.close'), value: null, primary: true }])) openDownloads();
 }
 
 export async function checkNow(): Promise<{ supported: boolean; found: Release | null } | string> {

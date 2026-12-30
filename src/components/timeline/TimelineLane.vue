@@ -2,11 +2,12 @@
 import { fmt, type Character, type Line } from '../../core/core.js';
 import { selection } from '../../state/editor';
 import { scale, xOf } from '../../state/timeline';
+import { t } from '../../i18n';
 
 export interface Block { line: Line; start_ms: number; end_ms: number; top: number }
 defineProps<{ character: Character; blocks: Block[]; height: number }>();
 
-const label = (l: Line) => l.text.trim() || '（沒有文字）';
+const label = (l: Line) => l.text.trim() || t('common.noText');
 </script>
 
 <template>

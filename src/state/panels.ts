@@ -2,8 +2,6 @@ import { computed, ref, shallowRef } from 'vue';
 import { PANELS, arrange, defaultRatio, defaultTree, setRatio, splitAt, type PanelId, type Tree } from '../lib/layout';
 import { settings } from './settings';
 
-export const PANEL_NAMES: Record<PanelId, string> = { stage: '影片', side: '清單', inspector: '檢視欄', timeline: '時間軸' };
-
 // 面板的排法。設定裡只記使用者調整過的版面，沒調整過就依視窗大小算出預設的。
 export const dock = shallowRef({ w: 0, h: 0, winH: 0 }); // 面板區域的大小，由 PanelDock 提供
 export const arranging = ref(false); // 正在拖分隔線或面板

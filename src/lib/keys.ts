@@ -1,3 +1,5 @@
+import { t } from '../i18n/index.ts';
+
 // 按鍵組合的寫法、比對和顯示。不碰 DOM 也不碰狀態，測試可以直接載入。
 // 組合一律寫成 Ctrl+Alt+Shift+鍵，例如 Ctrl+Shift+D、Shift+,、ArrowUp、Space。
 
@@ -8,7 +10,7 @@ export type Bindings = Readonly<Record<string, readonly string[]>>;
 const SHIFTED = new Map([...'~!@#$%^&*()_+{}|:"<>?'].map((c, i) => [c, '`1234567890-=[]\\;\',./'[i]!]));
 const NAMED = /^(?:Space|Enter|Delete|Backspace|Insert|Home|End|PageUp|PageDown|Arrow(?:Up|Down|Left|Right)|F(?:[1-9]|1\d|2[0-4]))$/;
 const LABELS: Record<string, string> = {
-  Space: '空白鍵', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc', PageUp: 'Page Up', PageDown: 'Page Down',
+  ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc', PageUp: 'Page Up', PageDown: 'Page Down',
 };
 
 const parts = (combo: string) => /^(Ctrl\+)?(Alt\+)?(Shift\+)?(.+)$/s.exec(combo);
@@ -49,7 +51,7 @@ export function modifiersOf(e: Recording): string[] {
 
 // 使用者可以指定的組合。Esc 用來取消，不能指定
 export const isCombo = (v: unknown): v is string => typeof v === 'string' && isKey(parts(v)?.[4] ?? '');
-export const labelOf = (combo: string) => { const [, ctrl, alt, shift, key] = parts(combo)!; return [ctrl && 'Ctrl', alt && 'Alt', shift && 'Shift', LABELS[key!] ?? key].filter(Boolean).join('+'); };
+export const labelOf = (combo: string) => { const [, ctrl, alt, shift, key] = parts(combo)!; return [ctrl && 'Ctrl', alt && 'Alt', shift && 'Shift', key === 'Space' ? t('keys.space') : LABELS[key!] ?? key].filter(Boolean).join('+'); };
 
 // 打字時只有含 Ctrl 的組合或功能鍵能觸發，其他一律當作打字
 export const worksWhileTyping = (combo: string) => combo.startsWith('Ctrl+') || /(?:^|\+)F\d+$/.test(combo);

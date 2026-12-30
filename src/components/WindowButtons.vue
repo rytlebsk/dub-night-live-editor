@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { api, type WindowAction } from '../lib/api';
 import { current } from '../state/dialogs';
+import { t } from '../i18n';
 
 // 視窗沒有 Windows 的標題列，這三個按鈕代替它。拖曳、點兩下和右鍵選單由 CSS 的 app-region 交給系統處理。
 const maximized = ref(false), active = ref(document.hasFocus());
@@ -26,12 +27,12 @@ onBeforeUnmount(() => { removeEventListener('resize', look); removeEventListener
   <!-- 對話框開著時，外面的東西都不能點也不能拖，所以按鈕搬進對話框裡，另外鋪一條可以拖的 -->
   <Teleport defer to="#dialog" :disabled="!current">
     <div v-if="current" class="drag-strip" />
-    <div id="window-buttons" role="group" aria-label="視窗" :class="{ inactive: !active }">
-      <button type="button" tabindex="-1" aria-label="最小化視窗" title="最小化" @click="press('minimize')"><svg viewBox="0 0 10 10"><path d="M0 5.5h10" /></svg></button>
-      <button type="button" tabindex="-1" :aria-label="maximized ? '還原視窗' : '最大化視窗'" :title="maximized ? '還原' : '最大化'" @click="press('maximize')">
+    <div id="window-buttons" role="group" :aria-label="t('window.group')" :class="{ inactive: !active }">
+      <button type="button" tabindex="-1" :aria-label="t('window.minimizeLabel')" :title="t('window.minimize')" @click="press('minimize')"><svg viewBox="0 0 10 10"><path d="M0 5.5h10" /></svg></button>
+      <button type="button" tabindex="-1" :aria-label="maximized ? t('window.restoreLabel') : t('window.maximizeLabel')" :title="maximized ? t('window.restore') : t('window.maximize')" @click="press('maximize')">
         <svg viewBox="0 0 10 10"><path :d="maximized ? 'M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2' : 'M.5.5h9v9h-9z'" /></svg>
       </button>
-      <button type="button" tabindex="-1" class="close" aria-label="關閉視窗" title="關閉" @click="press('close')"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" /></svg></button>
+      <button type="button" tabindex="-1" class="close" :aria-label="t('window.closeLabel')" :title="t('window.close')" @click="press('close')"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10" /></svg></button>
     </div>
   </Teleport>
 </template>

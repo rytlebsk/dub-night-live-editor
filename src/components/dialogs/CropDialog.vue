@@ -3,10 +3,11 @@ import { computed, onMounted, ref, useTemplateRef } from 'vue';
 import { clamp } from '../../core/core.js';
 import { CANCEL, type Action } from '../../state/dialogs';
 import DialogFrame from './DialogFrame.vue';
+import { t } from '../../i18n';
 
 const { source, width, height } = defineProps<{ source: CanvasImageSource; width: number; height: number; name: string }>();
 const emit = defineEmits<{ done: [png: Blob | null] }>();
-const actions: Action<true>[] = [CANCEL, { label: '使用這個範圍', value: true, primary: true }];
+const actions: Action<true>[] = [CANCEL, { label: t('cast.cropUse'), value: true, primary: true }];
 
 const canvas = useTemplateRef('canvas');
 onMounted(() => canvas.value!.getContext('2d')!.drawImage(source, 0, 0, width, height));
@@ -37,9 +38,9 @@ function pick(ok: true | null) {
 </script>
 
 <template>
-  <DialogFrame :title="`${name}的頭像`" :actions="actions" @pick="pick">
-    <p>點一下或拖曳來選擇範圍。</p>
+  <DialogFrame :title="t('cast.cropTitle', { name })" :actions="actions" @pick="pick">
+    <p>{{ t('cast.cropText') }}</p>
     <div class="crop" @pointerdown="start" @pointermove="move"><canvas ref="canvas" :width="width" :height="height" /><div :style="frame" /></div>
-    <label class="field"><span>範圍大小</span><input v-model.number="percent" type="range" min="10" max="100" aria-label="範圍大小"></label>
+    <label class="field"><span>{{ t('cast.cropSize') }}</span><input v-model.number="percent" type="range" min="10" max="100" :aria-label="t('cast.cropSize')"></label>
   </DialogFrame>
 </template>

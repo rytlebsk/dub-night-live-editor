@@ -5,6 +5,7 @@ import { pickFile } from '../lib/files';
 import { project, selection, sorted } from '../state/editor';
 import { addCues, exportCsv, exportSrt, importCsv, importSrt, replaceText } from '../state/lines';
 import LineRow from './LineRow.vue';
+import { t } from '../i18n';
 
 const cues = computed(() => project.value.subtitles ?? []);
 const now = computed(() => new Set(activeLines.value.map((l) => l.id)));
@@ -12,17 +13,17 @@ const now = computed(() => new Set(activeLines.value.map((l) => l.id)));
 
 <template>
   <div class="tools">
-    <button v-if="cues.length" @click="addCues(cues, '從影片字幕建立台詞')">從字幕建立</button>
-    <button @click="pickFile('.srt,.vtt', importSrt)">匯入 SRT</button>
+    <button v-if="cues.length" @click="addCues(cues, t('lines.fromCuesTitle'))">{{ t('lines.fromCues') }}</button>
+    <button @click="pickFile('.srt,.vtt', importSrt)">{{ t('lines.importSrt') }}</button>
     <template v-if="sorted.length">
-      <button @click="exportSrt">匯出 SRT</button>
-      <button @click="pickFile('.csv', importCsv)">匯入 CSV</button>
-      <button @click="exportCsv">匯出 CSV</button>
-      <button @click="replaceText">取代文字</button>
+      <button @click="exportSrt">{{ t('lines.exportSrt') }}</button>
+      <button @click="pickFile('.csv', importCsv)">{{ t('lines.importCsv') }}</button>
+      <button @click="exportCsv">{{ t('lines.exportCsv') }}</button>
+      <button @click="replaceText">{{ t('lines.replace') }}</button>
     </template>
   </div>
   <div class="list">
     <LineRow v-for="l in sorted" :key="l.id" :line="l" :on="selection.has(l.id)" :now="now.has(l.id)" />
-    <div v-if="!sorted.length" class="empty">{{ cues.length ? '還沒有台詞。可以從影片字幕建立，再逐句修改。' : '還沒有台詞。在時間軸的角色列上點兩下就能新增。' }}</div>
+    <div v-if="!sorted.length" class="empty">{{ cues.length ? t('lines.emptyWithCues') : t('lines.empty') }}</div>
   </div>
 </template>

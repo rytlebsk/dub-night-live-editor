@@ -4,10 +4,11 @@ import { LANGUAGES, LIMITS, TAGS, cleanTag, fmt, languageName } from '../core/co
 import { commit, project } from '../state/editor';
 import { nowMs, seek } from '../state/playback';
 import { toast } from '../state/toasts';
+import { t } from '../i18n';
 
-const RATINGS = { '': '還沒選', all: '全年齡', '16+': '16+', '18+': '18+' };
+const ratings = computed(() => ({ '': t('info.ratingNone'), all: t('info.ratingAll'), '16+': '16+', '18+': '18+' }));
 
-const languages = computed(() => ({ ...LANGUAGES, [project.value.language]: languageName(project.value.language) }));
+const languages = computed(() => [...new Set([...LANGUAGES, project.value.language])]);
 const tags = computed(() => project.value.tags ?? []);
 const custom = computed(() => project.value.customTags ?? []);
 const customFull = computed(() => custom.value.length >= LIMITS.customTags);
@@ -17,51 +18,51 @@ function type(key: 'title' | 'description' | 'credits', e: Event) { project.valu
 function setLanguage(e: Event) { project.value.language = valueOf(e); project.value.languagePicked = true; commit(); }
 function setRating(e: Event) { project.value.ageRating = valueOf(e); commit(); }
 function toggleTag(slug: string) {
-  project.value.tags = tags.value.includes(slug) ? tags.value.filter((t) => t !== slug) : [...tags.value, slug];
+  project.value.tags = tags.value.includes(slug) ? tags.value.filter((x) => x !== slug) : [...tags.value, slug];
   commit();
 }
 function addTag(e: KeyboardEvent) {
   if (e.isComposing) return;
   e.stopPropagation(); // 加滿後輸入框會停用，別讓 Enter 變成播放快捷鍵
   const box = e.target as HTMLInputElement, tag = cleanTag(box.value);
-  if (!tag) return toast('標籤只能用文字、數字和連字號，至少兩個字');
-  if (custom.value.includes(tag) || TAGS[tag]) return toast('已經有這個標籤或分類了');
+  if (!tag) return toast(t('info.badTag'));
+  if (custom.value.includes(tag) || (TAGS as readonly string[]).includes(tag)) return toast(t('info.sameTag'));
   project.value.customTags = [...custom.value, tag];
   box.value = '';
   commit();
 }
-function removeTag(tag: string) { project.value.customTags = custom.value.filter((t) => t !== tag); commit(); }
+function removeTag(tag: string) { project.value.customTags = custom.value.filter((x) => x !== tag); commit(); }
 function setCover() { project.value.thumbnailMs = Math.round(nowMs()); commit(); }
 </script>
 
 <template>
-  <label class="field"><span>標題</span><input type="text" :value="project.title" :maxlength="LIMITS.title" @input="type('title', $event)"></label>
-  <label class="field"><span>說明</span><textarea rows="4" :value="project.description ?? ''" :maxlength="LIMITS.description" @input="type('description', $event)" /></label>
-  <label class="field"><span>製作者</span><input type="text" :value="project.credits ?? ''" maxlength="120" @input="type('credits', $event)"></label>
+  <label class="field"><span>{{ t('info.title') }}</span><input type="text" :value="project.title" :maxlength="LIMITS.title" @input="type('title', $event)"></label>
+  <label class="field"><span>{{ t('info.description') }}</span><textarea rows="4" :value="project.description ?? ''" :maxlength="LIMITS.description" @input="type('description', $event)" /></label>
+  <label class="field"><span>{{ t('info.credits') }}</span><input type="text" :value="project.credits ?? ''" maxlength="120" @input="type('credits', $event)"></label>
   <div class="pair">
-    <label class="field"><span>台詞語言</span><select :value="project.language" @change="setLanguage">
-      <option v-for="(name, code) in languages" :key="code" :value="code">{{ name }}</option>
+    <label class="field"><span>{{ t('info.language') }}</span><select :value="project.language" @change="setLanguage">
+      <option v-for="code in languages" :key="code" :value="code">{{ languageName(code) }}</option>
     </select></label>
-    <label class="field"><span>年齡分級</span><select :value="project.ageRating ?? ''" @change="setRating">
-      <option v-for="(name, code) in RATINGS" :key="code" :value="code">{{ name }}</option>
+    <label class="field"><span>{{ t('info.rating') }}</span><select :value="project.ageRating ?? ''" @change="setRating">
+      <option v-for="(name, code) in ratings" :key="code" :value="code">{{ name }}</option>
     </select></label>
   </div>
   <div class="field">
-    <span>分類<span>{{ tags.length }} / {{ LIMITS.tags }}</span></span>
+    <span>{{ t('info.tags') }}<span>{{ tags.length }} / {{ LIMITS.tags }}</span></span>
     <div class="chips">
-      <button v-for="(name, slug) in TAGS" :key="slug" :aria-pressed="tags.includes(slug)" :disabled="!tags.includes(slug) && tags.length >= LIMITS.tags" @click="toggleTag(slug)">{{ name }}</button>
+      <button v-for="slug in TAGS" :key="slug" :aria-pressed="tags.includes(slug)" :disabled="!tags.includes(slug) && tags.length >= LIMITS.tags" @click="toggleTag(slug)">{{ t(`tags.${slug}`) }}</button>
     </div>
   </div>
   <div class="field">
-    <span>自訂標籤<span>{{ custom.length }} / {{ LIMITS.customTags }}</span></span>
-    <input type="text" :placeholder="customFull ? '已達上限' : '輸入後按 Enter'" :disabled="customFull" @keydown.enter="addTag">
-    <div class="chips"><button v-for="t in custom" :key="t" :aria-label="`移除標籤 ${t}`" @click="removeTag(t)">{{ t }} ×</button></div>
+    <span>{{ t('info.customTags') }}<span>{{ custom.length }} / {{ LIMITS.customTags }}</span></span>
+    <input type="text" :placeholder="customFull ? t('info.customTagsFull') : t('info.customTagHint')" :disabled="customFull" @keydown.enter="addTag">
+    <div class="chips"><button v-for="tag in custom" :key="tag" :aria-label="t('info.removeTagLabel', { tag })" @click="removeTag(tag)">{{ tag }} ×</button></div>
   </div>
   <div class="field">
-    <span>封面時間</span>
+    <span>{{ t('info.cover') }}</span>
     <div class="chips">
-      <button @click="seek(project.thumbnailMs ?? 0)">跳到 {{ fmt(project.thumbnailMs ?? 0) }}</button>
-      <button @click="setCover">用目前畫面當封面</button>
+      <button @click="seek(project.thumbnailMs ?? 0)">{{ t('info.coverGo', { time: fmt(project.thumbnailMs ?? 0) }) }}</button>
+      <button @click="setCover">{{ t('info.coverSet') }}</button>
     </div>
   </div>
 </template>

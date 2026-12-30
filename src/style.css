@@ -111,7 +111,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; cursor: point
 .translation .flags { grid-column: 3 / -1; justify-content: flex-end; }
 .flags { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 12px; color: var(--warn); }
 .flags button { font-size: 12px; padding: 1px 8px; color: var(--text); }
-.tools select { font-size: 13px; padding: 3px 6px; max-width: 100%; } .tools select[aria-label^=新增] { width: 8em; }
+.tools select { font-size: 13px; padding: 3px 6px; max-width: 100%; } .tools select.add { width: 8em; }
 .note { font-size: 13px; margin: 8px 0; }
 .empty { color: var(--dim); padding: 20px 8px; display: grid; gap: 10px; justify-items: start; }
 

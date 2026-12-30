@@ -5,6 +5,7 @@ import { hint } from './commands';
 import { CANCEL, ask } from './dialogs';
 import { commit, project, sorted, state } from './editor';
 import { record } from '../lib/log';
+import { t } from '../i18n';
 
 export type Filter = 'all' | TranslationIssue;
 
@@ -20,7 +21,7 @@ export const codes = computed(() => core.translationCodes(project.value));
 export const code = computed(() => (codes.value.includes(view.code) ? view.code : codes.value[0]));
 export const filter = computed(() => view.filter);
 export const statuses = computed(() => new Map(codes.value.map((c) => [c, core.translationStatus(project.value, c)])));
-export const addable = computed(() => Object.keys(core.LANGUAGES)
+export const addable = computed(() => core.LANGUAGES
   .filter((c) => ![project.value.language, ...codes.value].some((x) => core.sameLanguage(x, c))));
 
 const groups = computed(() => core.lineGroups(project.value));
@@ -78,9 +79,9 @@ export function add(language: string) {
 }
 export async function remove(language: string) {
   record('removeLanguage');
-  const name = core.languageName(language), undo = hint('undo');
-  const text = `會刪掉${name}的 ${statuses.value.get(language)!.done} 句譯文。${undo ? `之後可以按 ${undo} 復原。` : '之後可以復原。'}`;
-  if (!await ask<true>(`移除${name}翻譯`, text, [CANCEL, { label: '移除', value: true, primary: true }])) return;
+  const vars = { language: core.languageName(language), count: statuses.value.get(language)!.done }, key = hint('undo');
+  const text = key ? t('translations.removeTextWithKey', { ...vars, key }) : t('translations.removeText', vars);
+  if (!await ask<true>(t('translations.removeTitle', vars), text, [CANCEL, { label: t('translations.removeConfirm'), value: true, primary: true }])) return;
   core.removeLanguage(project.value, language);
   commit();
   show('', 'all');

@@ -3,8 +3,9 @@ import { nextTick, ref } from 'vue';
 import GeneralPage from './settings/GeneralPage.vue';
 import KeysPage from './settings/KeysPage.vue';
 import SupportPage from './settings/SupportPage.vue';
+import { t } from '../../i18n';
 
-const PAGES = { general: { name: '一般', view: GeneralPage }, keys: { name: '快捷鍵', view: KeysPage }, support: { name: '問題回報', view: SupportPage } };
+const PAGES = { general: GeneralPage, keys: KeysPage, support: SupportPage };
 type PageId = keyof typeof PAGES;
 const ids = Object.keys(PAGES) as PageId[];
 
@@ -26,14 +27,14 @@ async function move(e: KeyboardEvent) {
 
 <template>
   <div class="settings">
-    <h2>設定</h2>
-    <nav class="tabs" role="tablist" aria-label="設定分頁" @keydown="move">
+    <h2>{{ t('common.settings') }}</h2>
+    <nav class="tabs" role="tablist" :aria-label="t('settings.pages')" @keydown="move">
       <button
         v-for="id in ids" :id="`settings-${id}`" :key="id" type="button" role="tab" aria-controls="settings-page"
         :aria-selected="page === id" :tabindex="page === id ? 0 : -1" :autofocus="page === id" @click="page = id"
-      >{{ PAGES[id].name }}</button>
+      >{{ t(`settings.${id}`) }}</button>
     </nav>
-    <div id="settings-page" :key="page" role="tabpanel" :aria-labelledby="`settings-${page}`"><component :is="PAGES[page].view" @done="$emit('done', $event)" /></div>
-    <div class="end"><button type="button" @click="$emit('done', null)">關閉</button></div>
+    <div id="settings-page" :key="page" role="tabpanel" :aria-labelledby="`settings-${page}`"><component :is="PAGES[page]" @done="$emit('done', $event)" /></div>
+    <div class="end"><button type="button" @click="$emit('done', null)">{{ t('common.close') }}</button></div>
   </div>
 </template>

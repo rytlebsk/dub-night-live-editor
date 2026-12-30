@@ -1,4 +1,5 @@
 // 專案格式的規則與純資料操作。瀏覽器、伺服器和測試共用，不碰 DOM 也不碰檔案。
+import { list, t } from '../i18n/index.ts';
 
 export const LIMITS = {
   title: 120, description: 500, characterName: 60, lineText: 300, translation: 500,
@@ -9,28 +10,22 @@ export const CAST_COLORS = [
   '#ffd76a', '#ff4fa3', '#35e0ff', '#b98cff', '#4ade80', '#ff9f43', '#f87171', '#94a3b8',
   '#5b8cff', '#d4f05a', '#ffc2e2', '#2fb39a', '#b98a5e', '#f5f0e1', '#e26bf2', '#8aa83a'];
 
-export const TAGS = {
-  'tv-shows': '電視節目', movies: '電影', cartoons: '卡通', anime: '動畫', youtubers: 'YouTuber',
-  influencers: '網紅', memes: '迷因', gaming: '遊戲', music: '音樂', sports: '運動', news: '新聞',
-  'ads-trailers': '廣告與預告', education: '教育', classics: '經典', foley: '擬音',
-  'voice-lines': '角色語音', other: '其他',
-};
+// 名稱都在語言檔（src/i18n），這裡只有代碼
+export const TAGS = [
+  'tv-shows', 'movies', 'cartoons', 'anime', 'youtubers', 'influencers', 'memes', 'gaming', 'music', 'sports', 'news',
+  'ads-trailers', 'education', 'classics', 'foley', 'voice-lines', 'other'];
 
-// 遊戲支援的台詞語言。介面上的語言名稱都從這裡來。
-export const LANGUAGES = {
-  'zh-TW': '繁體中文', 'zh-CN': '簡體中文', 'zh-HK': '粵語', ja: '日文', en: '英文', ko: '韓文',
-  es: '西班牙文', 'es-MX': '西班牙文（拉丁美洲）', fr: '法文', de: '德文', it: '義大利文', pt: '葡萄牙文', 'pt-BR': '葡萄牙文（巴西）',
-  ru: '俄文', uk: '烏克蘭文', pl: '波蘭文', cs: '捷克文', nl: '荷蘭文', sv: '瑞典文', no: '挪威文', da: '丹麥文', fi: '芬蘭文',
-  hu: '匈牙利文', ro: '羅馬尼亞文', bg: '保加利亞文', el: '希臘文', lt: '立陶宛文', tr: '土耳其文', ar: '阿拉伯文',
-  th: '泰文', vi: '越南文', id: '印尼文',
-};
-export const languageName = (code) => LANGUAGES[code] ?? code;
+// 遊戲支援的台詞語言
+export const LANGUAGES = [
+  'zh-TW', 'zh-CN', 'zh-HK', 'ja', 'en', 'ko', 'es', 'es-MX', 'fr', 'de', 'it', 'pt', 'pt-BR', 'ru', 'uk', 'pl', 'cs', 'nl',
+  'sv', 'no', 'da', 'fi', 'hu', 'ro', 'bg', 'el', 'lt', 'tr', 'ar', 'th', 'vi', 'id'];
+export const languageName = (code) => (LANGUAGES.includes(code) ? t(`languages.${code}`) : code);
 // 同一種語言的其他寫法，遊戲會當成同一個
 const LANGUAGE_ALIASES = {
   zh: 'zh-CN', 'zh-hans': 'zh-CN', 'zh-hant': 'zh-TW', yue: 'zh-HK', 'zh-yue': 'zh-HK', 'es-419': 'es-MX', 'es-la': 'es-MX', 'es-latam': 'es-MX',
   nb: 'no', nn: 'no', jp: 'ja', kr: 'ko', cz: 'cs', gr: 'el', ua: 'uk', se: 'sv', dk: 'da',
 };
-const LANGUAGE_BY_CODE = new Map([...Object.keys(LANGUAGES).map((c) => [c.toLowerCase(), c]), ...Object.entries(LANGUAGE_ALIASES)]);
+const LANGUAGE_BY_CODE = new Map([...LANGUAGES.map((c) => [c.toLowerCase(), c]), ...Object.entries(LANGUAGE_ALIASES)]);
 function knownLanguage(raw) {
   const code = raw.trim().replace(/_/g, '-').toLowerCase();
   if (code.length > 12 || !/^[a-z]{2,3}(-[a-z0-9]{2,8})?$/.test(code)) return null;
@@ -41,35 +36,32 @@ export function sameLanguage(a, b) {
   return a === b || (known !== null && known === knownLanguage(b));
 }
 
+// 聲音效果和它們的調整項目
 export const FX = {
-  reverb: { name: '殘響', params: ['level', 'size'] },
-  echo: { name: '回音', params: ['level', 'delay', 'repeats'] },
-  muffle: { name: '悶聲', params: ['level'] },
-  thinout: { name: '削薄', params: ['level'] },
-  narrowband: { name: '電話音', params: ['level'] },
-  grit: { name: '粗糙失真', params: ['level'] },
-  robot: { name: '機器人', params: ['level', 'tone'] },
-  squeeze: { name: '壓縮', params: ['level'] },
-  volume: { name: '音量', params: ['level'] },
-  pan: { name: '左右位置', params: ['position'] },
-  pitch: { name: '音高', params: ['shift'] },
-  bass: { name: '低音', params: ['boost'] },
-  treble: { name: '高音', params: ['boost'] },
-  nasal: { name: '鼻音', params: ['level'] },
-  wobble: { name: '抖動', params: ['depth', 'speed'] },
-  double: { name: '疊聲', params: ['level', 'spread'] },
-  lofi: { name: '低傳真', params: ['level'] },
-};
-export const FX_PARAMS = {
-  level: '強度', size: '空間', delay: '間隔', repeats: '重複', tone: '音色', position: '位置',
-  shift: '升降', boost: '增減', depth: '深度', speed: '速度', spread: '寬度',
+  reverb: ['level', 'size'],
+  echo: ['level', 'delay', 'repeats'],
+  muffle: ['level'],
+  thinout: ['level'],
+  narrowband: ['level'],
+  grit: ['level'],
+  robot: ['level', 'tone'],
+  squeeze: ['level'],
+  volume: ['level'],
+  pan: ['position'],
+  pitch: ['shift'],
+  bass: ['boost'],
+  treble: ['boost'],
+  nasal: ['level'],
+  wobble: ['depth', 'speed'],
+  double: ['level', 'spread'],
+  lofi: ['level'],
 };
 export const FX_DEFAULTS = {
   level: 0.5, size: 0.3, delay: 0.35, repeats: 0.4, tone: 0.3, position: 0.5,
   shift: 17 / 24, boost: 0.75, depth: 0.4, speed: 0.4, spread: 0.4,
 };
 export const newFx = (tool) => ({
-  tool, params: Object.fromEntries(FX[tool].params.map((p) => [p, FX_DEFAULTS[p]])),
+  tool, params: Object.fromEntries(FX[tool].map((p) => [p, FX_DEFAULTS[p]])),
 });
 
 // 編輯器可以改的欄位。其他（影音檔名、workshopId、publishedFp…）一律以硬碟上的為準，
@@ -141,33 +133,33 @@ export function check(p) {
   const out = [];
   const add = (level, text, extra = {}) => out.push({ level, text, ...extra });
   const lines = sortLines(p.lines);
-  const names = (list) => list.map((c) => c.name || c.id).join('、');
+  const names = (cast) => list(cast.map((c) => c.name || c.id));
 
-  if (!lines.length) add('fail', '還沒有任何台詞', { tab: 'lines' });
+  if (!lines.length) add('fail', t('check.noLines'), { tab: 'lines' });
   const outside = lines.filter((l) => l.end_ms > p.durationMs);
-  if (outside.length) add('fail', `${outside.length} 句超出影片長度`, { ids: outside.map((l) => l.id) });
+  if (outside.length) add('fail', t('check.outside', { count: outside.length }), { ids: outside.map((l) => l.id) });
   const blank = lines.filter((l) => !l.text.trim());
-  if (blank.length) add('fail', `${blank.length} 句沒有文字`, { ids: blank.map((l) => l.id) });
+  if (blank.length) add('fail', t('check.blank', { count: blank.length }), { ids: blank.map((l) => l.id) });
   const long = lines.filter((l) => l.text.length > LIMITS.lineText);
-  if (long.length) add('fail', `${long.length} 句超過 ${LIMITS.lineText} 字`, { ids: long.map((l) => l.id) });
-  if (lines.length > LIMITS.lines) add('fail', `台詞共 ${lines.length} 句，上限是 ${LIMITS.lines} 句`, { tab: 'lines' });
+  if (long.length) add('fail', t('check.long', { count: long.length, max: LIMITS.lineText }), { ids: long.map((l) => l.id) });
+  if (lines.length > LIMITS.lines) add('fail', t('check.tooManyLines', { count: lines.length, max: LIMITS.lines }), { tab: 'lines' });
 
   const idle = p.characters.filter((c) => !lines.some((l) => l.character === c.id));
-  if (idle.length && lines.length) add('fail', `沒有台詞的角色：${names(idle)}（發布前要移除或分配台詞）`, { tab: 'cast' });
+  if (idle.length && lines.length) add('fail', t('check.idle', { names: names(idle) }), { tab: 'cast' });
   const faceless = p.characters.filter((c) => !c.portrait);
-  if (faceless.length) add('fail', `沒有頭像的角色：${names(faceless)}（發布到工作坊需要）`, { tab: 'cast' });
-  if (p.characters.some((c) => !c.name.trim())) add('warn', '有角色沒有名稱', { tab: 'cast' });
+  if (faceless.length) add('fail', t('check.faceless', { names: names(faceless) }), { tab: 'cast' });
+  if (p.characters.some((c) => !c.name.trim())) add('warn', t('check.unnamed'), { tab: 'cast' });
 
-  if (!p.title.trim()) add('fail', '標題是空的', { tab: 'info' });
-  else if (p.title.trim().length > LIMITS.title) add('fail', `標題超過 ${LIMITS.title} 字`, { tab: 'info' });
-  if ((p.description ?? '').length > LIMITS.description) add('fail', `說明超過 ${LIMITS.description} 字`, { tab: 'info' });
-  if (!p.ageRating) add('fail', '還沒選年齡分級', { tab: 'info' });
-  if (!p.tags?.length) add('warn', '還沒選分類，別人比較難找到', { tab: 'info' });
+  if (!p.title.trim()) add('fail', t('check.noTitle'), { tab: 'info' });
+  else if (p.title.trim().length > LIMITS.title) add('fail', t('check.longTitle', { max: LIMITS.title }), { tab: 'info' });
+  if ((p.description ?? '').length > LIMITS.description) add('fail', t('check.longDescription', { max: LIMITS.description }), { tab: 'info' });
+  if (!p.ageRating) add('fail', t('check.noRating'), { tab: 'info' });
+  if (!p.tags?.length) add('warn', t('check.noTags'), { tab: 'info' });
 
   const short = lines.filter((l) => l.end_ms - l.start_ms < LIMITS.shortLineMs);
-  if (short.length) add('warn', `${short.length} 句短於 0.4 秒，可能來不及唸`, { ids: short.map((l) => l.id) });
+  if (short.length) add('warn', t('check.short', { count: short.length }), { ids: short.map((l) => l.id) });
   const drafts = lines.filter((l) => l.draft);
-  if (drafts.length) add('warn', `${drafts.length} 句還是草稿`, { ids: drafts.map((l) => l.id) });
+  if (drafts.length) add('warn', t('check.drafts', { count: drafts.length }), { ids: drafts.map((l) => l.id) });
   const clash = new Set();
   for (const c of p.characters) {
     let last = null;
@@ -177,15 +169,15 @@ export function check(p) {
       if (!last || l.end_ms > last.end_ms) last = l;
     }
   }
-  if (clash.size) add('warn', `${clash.size} 句和同角色的其他台詞重疊，一個人唸不完`, { ids: [...clash] });
+  if (clash.size) add('warn', t('check.clash', { count: clash.size }), { ids: [...clash] });
 
-  const languages = translationCodes(p).map((code) => ({ code, name: languageName(code), status: translationStatus(p, code) }));
+  const languages = translationCodes(p).map((code) => ({ code, language: languageName(code), status: translationStatus(p, code) }));
   if (languages.some(({ status }) => status.done)) {
-    for (const { code, name, status: { missing, tooLong, changed } } of languages) {
+    for (const { code, language, status: { missing, tooLong, changed } } of languages) {
       const go = (issue) => ({ tab: 'translations', translation: { code, issue } });
-      if (missing.length) add('warn', `${name}翻譯還差 ${missing.length} 句，全部翻完才會隨片段發布`, go('missing'));
-      if (changed.length) add('warn', `${name}翻譯有 ${changed.length} 句的原文已變更`, go('changed'));
-      if (tooLong.length) add('warn', `${name}翻譯有 ${tooLong.length} 句太長，可能來不及唸`, go('tooLong'));
+      if (missing.length) add('warn', t('check.translationMissing', { language, count: missing.length }), go('missing'));
+      if (changed.length) add('warn', t('check.translationChanged', { language, count: changed.length }), go('changed'));
+      if (tooLong.length) add('warn', t('check.translationTooLong', { language, count: tooLong.length }), go('tooLong'));
     }
   }
   return out;
@@ -635,9 +627,9 @@ export function parseCsv(text) {
 export function applyCsv(p, text) {
   const [header = [], ...table] = parseCsv(text);
   const lower = header.map((x) => x.trim().toLowerCase()), idCol = lower.indexOf('id');
-  if (idCol < 0) return { error: '找不到 id 欄，這不是台詞 CSV' };
+  if (idCol < 0) return { error: t('csv.noId') };
   const columns = header.map((x, col) => ({ col, code: CSV_COLUMNS.includes(lower[col]) ? null : langCode(x) })).filter((c) => c.code);
-  if (!columns.length) return { error: '找不到語言欄，欄名要是語言代碼，例如 ja 或 zh-tw' };
+  if (!columns.length) return { error: t('csv.noLanguage') };
   const rows = new Map(table.map((r) => [(r[idCol] ?? '').trim(), r]));
   const known = new Set(p.lines.map((l) => l.id));
   const unknown = [...rows.keys()].filter((id) => !known.has(id)).length;
@@ -660,10 +652,10 @@ export function applyCsv(p, text) {
   const plans = columns.filter((c) => c.code !== p.language)
     .map((c) => [c.code, wanted(c.col, (l) => p.translations?.[c.code]?.[l.id]?.text ?? '')]);
   const texts = original ? wanted(original.col, (l) => l.text.trim()) : new Map();
-  if ([...texts.values()].some((v) => v.length > LIMITS.lineText)) return { error: `有台詞超過 ${LIMITS.lineText} 字` };
+  if ([...texts.values()].some((v) => v.length > LIMITS.lineText)) return { error: t('csv.lineTooLong', { max: LIMITS.lineText }) };
   for (const [code, plan] of plans) {
     const over = sortLines(p.lines).filter((l) => plan.get(l.id)?.length > LIMITS.translation && plan.get(l.id) !== p.translations?.[code]?.[l.id]?.text);
-    if (over.length) return { error: `${languageName(code)}有 ${over.length} 句譯文超過 ${LIMITS.translation} 字，第一句在 ${fmt(over[0].start_ms)}。請縮短後再匯入一次，這次沒有匯入任何內容` };
+    if (over.length) return { error: t('csv.translationTooLong', { language: languageName(code), count: over.length, max: LIMITS.translation, time: fmt(over[0].start_ms) }) };
   }
   for (const l of p.lines) {
     const v = texts.get(l.id);

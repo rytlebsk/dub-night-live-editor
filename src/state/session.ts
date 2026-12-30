@@ -8,6 +8,7 @@ import { loadAudio, stop } from './playback';
 import { box, fit } from './timeline';
 import { record, recordError } from '../lib/log';
 import { toast } from './toasts';
+import { t } from '../i18n';
 
 /* ---------- 專案清單 ---------- */
 export const shelf = ref<{ status: Status; projects: ProjectSummary[] } | { error: string } | null>(null);
@@ -38,7 +39,7 @@ export async function openProject(id: string) {
   box.value?.scrollTo(0, 0);
   fit();
   try { await loadAudio(id, state.project!); }
-  catch (e) { recordError(e); if (state.id === id) toast(`聲音載入失敗：${messageOf(e)}`); }
+  catch (e) { recordError(e); if (state.id === id) toast(t('stage.audioFailed', { reason: messageOf(e) })); }
 }
 
 /* ---------- 存檔 ---------- */
@@ -46,30 +47,30 @@ export const save = (force = false): Promise<boolean> => hold(() => store(force)
 async function store(force: boolean): Promise<boolean> {
   const id = state.id;
   if (!id || !state.project || state.saving) return false;
-  if (!dirty.value && !force) { toast('沒有需要存的修改'); return true; }
+  if (!dirty.value && !force) { toast(t('notices.nothingToSave')); return true; }
   state.saving = true;
   const sent = snapshot();
   try {
     const { hash } = await api.save(id, state.hash, state.project, { force });
     if (state.id === id) { state.hash = hash; markSaved(sent); restart(); }
-    toast('已存檔，存檔前的版本在「備份」裡');
+    toast(t('notices.saved'));
     return true;
   } catch (e) {
     state.saving = false;
     if (codeOf(e) === 'game-running') {
-      const go = await ask('遊戲正在執行', '如果遊戲裡正開著這個專案，它自動存檔時會蓋掉你在這裡的修改。建議先在遊戲裡離開這個專案，或關閉遊戲。',
-        [CANCEL, { label: '仍要存檔', value: true, primary: true }]);
+      const go = await ask(t('saving.gameTitle'), t('saving.gameText'),
+        [CANCEL, { label: t('saving.saveAnyway'), value: true, primary: true }]);
       return go ? save(true) : false;
     }
     if (codeOf(e) === 'changed') return resolveConflict(id, force);
-    await ask('沒有存成功', messageOf(e));
+    await ask(t('saving.failedTitle'), messageOf(e));
     return false;
   } finally { state.saving = false; }
 }
 
 async function resolveConflict(id: string, force: boolean): Promise<boolean> {
-  const go = await ask<'load' | 'mine'>('專案在別的地方被改過了', '可能是遊戲或另一個分頁存了新版本。用你的版本覆蓋時，新版本會先放進備份。',
-    [CANCEL, { label: '載入新版本，放棄我的修改', value: 'load' }, { label: '用我的版本覆蓋', value: 'mine', primary: true }]);
+  const go = await ask<'load' | 'mine'>(t('saving.conflictTitle'), t('saving.conflictText'),
+    [CANCEL, { label: t('saving.loadTheirs'), value: 'load' }, { label: t('saving.useMine'), value: 'mine', primary: true }]);
   if (go === 'load') { markSaved(); await openProject(id); }
   if (go !== 'mine') return false;
   try { state.hash = (await api.project(id)).hash; } catch (e) { toast(messageOf(e)); return false; }
@@ -78,13 +79,13 @@ async function resolveConflict(id: string, force: boolean): Promise<boolean> {
 
 export const leave = () => hold(askLeave);
 async function askLeave() {
-  if (await confirmSaved('要先存檔再回到專案清單嗎？')) void showShelf();
+  if (await confirmSaved(t('saving.beforeLeaving'))) void showShelf();
 }
 // 有未存的修改時先問。回傳 false 表示取消或沒存成功，不要繼續
 export async function confirmSaved(question: string): Promise<boolean> {
   if (!dirty.value) return true;
-  const go = await ask<'drop' | 'save'>('有修改還沒存檔', question,
-    [CANCEL, { label: '不存檔', value: 'drop' }, { label: '存檔', value: 'save', primary: true }]);
+  const go = await ask<'drop' | 'save'>(t('saving.unsavedTitle'), question,
+    [CANCEL, { label: t('saving.dontSave'), value: 'drop' }, { label: t('common.save'), value: 'save', primary: true }]);
   return go === 'drop' || (go === 'save' && await save());
 }
 
@@ -96,19 +97,19 @@ async function pickBackup() {
   try {
     const pick = await openDialog<Backup>(BackupsDialog, { list: await api.backups(id) });
     if (!pick) return;
-    if (dirty.value && !await ask('放棄還沒存檔的修改？', '還原後，目前還沒存檔的修改會消失。',
-      [CANCEL, { label: '放棄並還原', value: true, primary: true }])) return;
+    if (dirty.value && !await ask(t('backups.discardTitle'), t('backups.discardText'),
+      [CANCEL, { label: t('backups.discard'), value: true, primary: true }])) return;
     const { project, hash } = await restore(id, pick.name);
     adopt(id, project, hash);
-    toast('已還原');
+    toast(t('notices.restored'));
   } catch (e) { toast(messageOf(e)); }
 }
 
 async function restore(id: string, name: string) {
   try { return await api.restore(id, name, state.hash, false); }
   catch (e) {
-    if (codeOf(e) === 'game-running' && await ask('遊戲正在執行', '如果遊戲裡正開著這個專案，還原的內容可能會被蓋掉。',
-      [CANCEL, { label: '仍要還原', value: true, primary: true }])) return api.restore(id, name, state.hash, true);
+    if (codeOf(e) === 'game-running' && await ask(t('saving.gameTitle'), t('backups.gameText'),
+      [CANCEL, { label: t('backups.restoreAnyway'), value: true, primary: true }])) return api.restore(id, name, state.hash, true);
     throw e;
   }
 }
