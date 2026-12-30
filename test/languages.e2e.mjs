@@ -74,8 +74,8 @@ function inspect(foreign) {
     if (need > room + 1) cut.add(`選單放不下 ${Math.round(need - room)}px：${name(el).split('>')[0]}> ${text}`);
   }
   // 按鈕和欄位互相蓋到
-  const area = (el) => { if (!/^H\d$/.test(el.tagName)) return el.getBoundingClientRect(); const text = document.createRange(); text.selectNodeContents(el); const b = el.getBoundingClientRect(), r = text.getBoundingClientRect(); return { left: r.left, top: r.top, bottom: r.bottom, right: Math.min(r.right, b.right) }; }; // 標題只算看得到的文字，不算整列
-  const items = [...document.querySelectorAll('button, input, select, h1, h2')].filter((el) => visible(el) && !el.closest('#tl, #window-buttons') && (!document.querySelector('dialog[open]') || el.closest('dialog')));
+  const area = (el) => { if (!el.matches('h1, h2, #save-state')) return el.getBoundingClientRect(); const text = document.createRange(); text.selectNodeContents(el); const b = el.getBoundingClientRect(), r = text.getBoundingClientRect(); return { left: r.left, top: r.top, bottom: r.bottom, right: getComputedStyle(el).overflowX === 'visible' ? r.right : Math.min(r.right, b.right) }; }; // 標題和存檔狀態只算看得到的文字，不算整列
+  const items = [...document.querySelectorAll('button, input, select, h1, h2, #save-state')].filter((el) => visible(el) && !el.closest('#tl, #window-buttons') && (!document.querySelector('dialog[open]') || el.closest('dialog')));
   for (const [i, a] of items.entries()) for (const b of items.slice(i + 1)) {
     if (a.contains(b) || b.contains(a) || (a.parentElement !== b.parentElement && !(a.closest('.bar') && b.closest('.bar')))) continue;
     const p = area(a), q = area(b);
@@ -91,7 +91,7 @@ async function tour(page, look) {
   await page.goto(URL_); await page.locator('.card').first().waitFor(); await look('專案清單');
   await page.route('**/api/status', async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), found: false, gameRunning: true } })); await page.route('**/api/projects', (r) => r.fulfill({ json: [] }));
   await page.goto('about:blank'); await page.goto(URL_); await page.locator('.empty').waitFor(); await look('專案清單-空的'); await page.unroute('**/api/projects');
-  await page.route('**/api/projects', (r) => r.fulfill({ status: 500, json: { error: 'server', detail: 5 } })); await page.goto('about:blank'); await page.goto(URL_); await page.locator('#shelf p').waitFor(); await look('專案清單-讀不到'); await page.unroute('**/api/projects'); await page.unroute('**/api/status');
+  await page.route('**/api/projects', (r) => r.fulfill({ status: 500, json: { error: 'server', detail: 5 } })); await page.goto('about:blank'); await page.goto(URL_); await page.locator('#shelf p').waitFor(); await look('專案清單-讀不到'); await page.unrouteAll({ behavior: 'wait' });
   await open(page);
   const tabs = page.locator('#tabs [role=tab]');
   for (const [i, name] of ['台詞', '翻譯', '角色', '資訊', '檢查'].entries()) { await tabs.nth(i).click(); await look(`分頁-${name}`); }
@@ -113,7 +113,7 @@ async function tour(page, look) {
   await page.locator('#back').click(); await dialog.locator('h2').waitFor(); await look('離開前詢問'); await dialog.locator('.end button').nth(1).click(); await page.locator('.card').first().waitFor();
   await page.route('**/api/update{,/**}', (r) => r.fulfill({ json: r.request().url().endsWith('check') ? { supported: true, found: { version: '9.9.9', notes: 'notes' } } : { stage: 'downloading', received: 5, total: 10 } }));
   await page.goto('about:blank'); await page.goto(URL_); await dialog.locator('h2').waitFor(); await look('有新版'); await dialog.locator('.primary').click(); await dialog.locator('progress').waitFor(); await look('下載中');
-  await page.unroute('**/api/update{,/**}');
+  await page.unrouteAll({ behavior: 'wait' }); // 等還在處理的下載進度查詢做完，不然偶爾會出現「Route is already handled」
 }
 
 for (const [width, height] of [[1500, 900], [1000, 700], [860, 640], [768, 600], [725, 600], [640, 480]]) {
