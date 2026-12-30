@@ -178,6 +178,16 @@ export function check(p) {
     }
   }
   if (clash.size) add('warn', `${clash.size} 句和同角色的其他台詞重疊，一個人唸不完`, { ids: [...clash] });
+
+  const languages = translationCodes(p).map((code) => ({ code, name: languageName(code), status: translationStatus(p, code) }));
+  if (languages.some(({ status }) => status.done)) {
+    for (const { code, name, status: { missing, tooLong, changed } } of languages) {
+      const go = (issue) => ({ tab: 'translations', translation: { code, issue } });
+      if (missing.length) add('warn', `${name}翻譯還差 ${missing.length} 句，全部翻完才會隨片段發布`, go('missing'));
+      if (changed.length) add('warn', `${name}翻譯有 ${changed.length} 句的原文已變更`, go('changed'));
+      if (tooLong.length) add('warn', `${name}翻譯有 ${tooLong.length} 句太長，可能來不及唸`, go('tooLong'));
+    }
+  }
   return out;
 }
 

@@ -50,7 +50,7 @@ export interface Project {
 export type EditableKey = 'title' | 'language' | 'languagePicked' | 'ageRating' | 'description' | 'credits' | 'thumbnailMs'
   | 'characters' | 'lines' | 'tags' | 'customTags' | 'roomFollow' | 'translations';
 
-export interface Finding { level: 'fail' | 'warn'; text: string; ids?: string[]; tab?: 'lines' | 'cast' | 'info' }
+export interface Finding { level: 'fail' | 'warn'; text: string; ids?: string[]; tab?: 'lines' | 'cast' | 'info' | 'translations'; translation?: { code: string; issue: TranslationIssue } }
 export type CsvResult =
   | { error: string }
   | { error?: undefined; original: number; translated: Record<string, number>; unknown: number };

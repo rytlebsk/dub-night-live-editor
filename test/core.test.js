@@ -260,6 +260,16 @@ test('翻譯過長：每秒超過 17 字，而且比原文 × 1.3 + 6 還長', (
   assert.equal(core.tooLongToSay(`${'字'.repeat(17)}(${'笑'.repeat(20)})[${'哭'.repeat(20)}]`, { start_ms: 0, end_ms: 1000, text: '' }), false);
 });
 
+test('檢查：翻譯沒翻完、原文已變更、過長只是提醒；完全沒有翻譯時不顯示', () => {
+  const found = (p) => core.check(p).filter((f) => f.translation).map((f) => [f.level, f.translation.code, f.translation.issue]);
+  const p = translated(); assert.deepEqual(found(p), []); core.addLanguage(p, 'ja'); assert.deepEqual(found(p), []);
+  core.setTranslation(p, 'ja', ['a1', 'b1'], '歌おう'); assert.deepEqual(found(p), [['warn', 'ja', 'missing']]); assert.match(core.check(p).at(-1).text, /日文翻譯還差 1 句/);
+  core.setTranslation(p, 'ja', ['a2'], 'ばいばい'.repeat(8)); assert.deepEqual(found(p), [['warn', 'ja', 'tooLong']]);
+  p.lines[2].text = '拜拜'; assert.deepEqual(found(p), [['warn', 'ja', 'changed'], ['warn', 'ja', 'tooLong']]);
+  core.addLanguage(p, 'en'); assert.deepEqual(found(p).at(-1), ['warn', 'en', 'missing']);
+  p.language = 'ja'; core.removeLanguage(p, 'en'); assert.deepEqual(found(p), []); // 變成原文的語言
+});
+
 test('CSV：占位的原文留空，合唱一列，欄名和遊戲相同', () => {
   const rows = core.parseCsv(core.toCsv(song(), { grouped: true }));
   assert.deepEqual(rows, [
