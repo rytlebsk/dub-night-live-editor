@@ -216,6 +216,50 @@ const song = () => {
   return p;
 };
 
+/* ---------- 翻譯 ---------- */
+const translated = () => { const p = project([line('a1', 0, 1000, 'a', '一起唱'), line('b1', 10, 1010, 'b', '一起唱'), line('a2', 2000, 3000, 'a', '再見')]); p.language = 'zh-TW'; return p; };
+const rowsOf = (p, code, keep) => core.translationRows(core.lineGroups(p), p.translations?.[code], keep).map((r) => r.map((l) => l.id).join('+'));
+
+test('翻譯：填一列套用整組，記下當時的原文；空白就刪掉；超過 500 字截掉', () => {
+  const p = translated(); core.addLanguage(p, 'ja');
+  core.setTranslation(p, 'ja', ['a1', 'b1'], '歌おう '); assert.deepEqual(p.translations.ja, { a1: { text: '歌おう ', src: '一起唱' }, b1: { text: '歌おう ', src: '一起唱' } });
+  core.setTranslation(p, 'ja', ['a1', 'b1'], ' \n'); assert.deepEqual(p.translations, { ja: {} });
+  core.setTranslation(p, 'ja', ['a2'], 'あ'.repeat(501)); assert.equal(p.translations.ja.a2.text.length, 500);
+});
+test('翻譯：語言的新增和移除', () => {
+  const p = translated(), before = structuredClone(p);
+  assert.equal(core.addLanguage(p, 'ja'), true); assert.equal(core.addLanguage(p, 'ja'), false); assert.equal(core.addLanguage(p, 'zh-TW'), false);
+  core.addLanguage(p, 'en'); core.setTranslation(p, 'en', ['a1'], 'hi'); core.removeLanguage(p, 'ja'); assert.deepEqual(Object.keys(p.translations), ['en']);
+  core.removeLanguage(p, 'en'); assert.deepEqual(p, before); // 和從來沒加過一樣
+  assert.equal(Object.keys(core.LANGUAGES).length, 32); assert.equal(core.languageName('ja'), '日文'); assert.equal(core.languageName('xx'), 'xx');
+});
+test('翻譯：和原文相同的語言不算，包括其他寫法', () => {
+  for (const [a, b] of [['zh', 'zh-CN'], ['zh-Hant', 'zh-TW'], ['EN_us', 'en'], ['es-419', 'es-MX'], ['jp', 'ja'], ['xx', 'xx']]) assert.ok(core.sameLanguage(a, b), `${a} ${b}`);
+  for (const [a, b] of [['zh-TW', 'zh-CN'], ['pt', 'pt-BR'], ['es', 'es-MX'], ['xx', 'yy'], ['', 'en']]) assert.ok(!core.sameLanguage(a, b), `${a} ${b}`);
+  const p = translated(); p.translations = { 'zh-hant': {}, 'zh-TW': {}, ja: {}, xx: {} }; assert.deepEqual(core.translationCodes(p), ['ja', 'xx']);
+});
+test('翻譯：狀態數到每一句；原文改過會標出來，保留後恢復', () => {
+  const p = translated(); core.setTranslation(p, 'ja', ['a1', 'b1'], '歌おう');
+  assert.deepEqual(core.translationStatus(p, 'ja'), { total: 3, done: 2, missing: ['a2'], changed: [], tooLong: [] });
+  p.lines[0].text = p.lines[1].text = '大家一起唱'; assert.deepEqual(core.translationStatus(p, 'ja').changed, ['a1', 'b1']);
+  core.keepTranslation(p, 'ja', ['a1', 'b1', 'a2']); assert.deepEqual(core.translationStatus(p, 'ja').changed, []); assert.equal(p.translations.ja.a1.text, '歌おう'); assert.equal(p.translations.ja.a2, undefined);
+  p.translations.ja.a2 = { text: '  ', src: '再見' }; assert.deepEqual(core.translationStatus(p, 'ja').missing, ['a2']); // 只有空白不算翻好
+  assert.deepEqual(core.translationStatus(p, 'en'), { total: 3, done: 0, missing: ['a1', 'b1', 'a2'], changed: [], tooLong: [] });
+});
+test('翻譯：同一組的譯文不同時分開列，正在輸入的那一列不合併', () => {
+  const p = translated(); assert.deepEqual(rowsOf(p, 'ja'), ['a1+b1', 'a2']);
+  core.setTranslation(p, 'ja', ['a1'], '歌おう'); assert.deepEqual(rowsOf(p, 'ja'), ['a1', 'b1', 'a2']);
+  core.setTranslation(p, 'ja', ['b1'], '歌おう'); assert.deepEqual(rowsOf(p, 'ja'), ['a1+b1', 'a2']); assert.deepEqual(rowsOf(p, 'ja', new Set(['b1'])), ['a1', 'b1', 'a2']);
+  p.translations.ja.b1.src = '舊的'; assert.deepEqual(rowsOf(p, 'ja'), ['a1', 'b1', 'a2']); assert.deepEqual(rowsOf(p, 'ja', new Set(['a1', 'b1'])), ['a1+b1', 'a2']);
+});
+test('翻譯過長：每秒超過 17 字，而且比原文 × 1.3 + 6 還長', () => {
+  const long = (n, ms, src = '') => core.tooLongToSay('字'.repeat(n), { start_ms: 0, end_ms: ms, text: src });
+  assert.deepEqual([long(17, 1000), long(18, 1000)], [false, true]);
+  assert.deepEqual([long(19, 1000, '一二三四五六七八九十'), long(20, 1000, '一二三四五六七八九十')], [false, true]); // 10 × 1.3 + 6 = 19
+  assert.deepEqual([long(6, 10), long(7, 10), long(5, 10)], [false, true, false]); // 不足 0.3 秒以 0.3 秒計
+  assert.equal(core.tooLongToSay(`${'字'.repeat(17)}(${'笑'.repeat(20)})[${'哭'.repeat(20)}]`, { start_ms: 0, end_ms: 1000, text: '' }), false);
+});
+
 test('CSV：占位的原文留空，合唱一列，欄名和遊戲相同', () => {
   const rows = core.parseCsv(core.toCsv(song(), { grouped: true }));
   assert.deepEqual(rows, [

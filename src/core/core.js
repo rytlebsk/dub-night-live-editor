@@ -16,6 +16,31 @@ export const TAGS = {
   'voice-lines': '角色語音', other: '其他',
 };
 
+// 遊戲支援的台詞語言。介面上的語言名稱都從這裡來。
+export const LANGUAGES = {
+  'zh-TW': '繁體中文', 'zh-CN': '簡體中文', 'zh-HK': '粵語', ja: '日文', en: '英文', ko: '韓文',
+  es: '西班牙文', 'es-MX': '西班牙文（拉丁美洲）', fr: '法文', de: '德文', it: '義大利文', pt: '葡萄牙文', 'pt-BR': '葡萄牙文（巴西）',
+  ru: '俄文', uk: '烏克蘭文', pl: '波蘭文', cs: '捷克文', nl: '荷蘭文', sv: '瑞典文', no: '挪威文', da: '丹麥文', fi: '芬蘭文',
+  hu: '匈牙利文', ro: '羅馬尼亞文', bg: '保加利亞文', el: '希臘文', lt: '立陶宛文', tr: '土耳其文', ar: '阿拉伯文',
+  th: '泰文', vi: '越南文', id: '印尼文',
+};
+export const languageName = (code) => LANGUAGES[code] ?? code;
+// 同一種語言的其他寫法，遊戲會當成同一個
+const LANGUAGE_ALIASES = {
+  zh: 'zh-CN', 'zh-hans': 'zh-CN', 'zh-hant': 'zh-TW', yue: 'zh-HK', 'zh-yue': 'zh-HK', 'es-419': 'es-MX', 'es-la': 'es-MX', 'es-latam': 'es-MX',
+  nb: 'no', nn: 'no', jp: 'ja', kr: 'ko', cz: 'cs', gr: 'el', ua: 'uk', se: 'sv', dk: 'da',
+};
+const LANGUAGE_BY_CODE = new Map([...Object.keys(LANGUAGES).map((c) => [c.toLowerCase(), c]), ...Object.entries(LANGUAGE_ALIASES)]);
+function knownLanguage(raw) {
+  const code = raw.trim().replace(/_/g, '-').toLowerCase();
+  if (code.length > 12 || !/^[a-z]{2,3}(-[a-z0-9]{2,8})?$/.test(code)) return null;
+  return LANGUAGE_BY_CODE.get(code) ?? LANGUAGE_BY_CODE.get(code.split('-')[0]) ?? null;
+}
+export function sameLanguage(a, b) {
+  const known = knownLanguage(a);
+  return a === b || (known !== null && known === knownLanguage(b));
+}
+
 export const FX = {
   reverb: { name: '殘響', params: ['level', 'size'] },
   echo: { name: '回音', params: ['level', 'delay', 'repeats'] },
@@ -474,6 +499,73 @@ export function lineGroups(p) {
     if (g) g.push(l); else groups.push([l]);
   }
   return groups;
+}
+
+/* ---------- 翻譯 ---------- */
+// translations[語言][台詞 id] = { text, src }，src 是翻譯當時的原文。規則和遊戲的 LANGUAGES 相同。
+
+const SPEECH_CPS = 17; // 每秒超過這麼多字就來不及唸
+// 括號裡是動作說明，不用唸出來
+const spoken = (text) => text.replace(/\([^)]*\)|\[[^\]]*\]/g, '').trim().length;
+export function tooLongToSay(text, line) {
+  const n = spoken(text), seconds = Math.max(0.3, (line.end_ms - line.start_ms) / 1000);
+  return n / seconds > SPEECH_CPS && n > spoken(line.text) * 1.3 + 6;
+}
+
+// 可以編輯的翻譯語言。和原文相同的語言，遊戲不當成翻譯。
+export const translationCodes = (p) => Object.keys(p.translations ?? {}).filter((code) => !sameLanguage(code, p.language));
+
+export function addLanguage(p, code) {
+  if (sameLanguage(code, p.language) || p.translations?.[code]) return false;
+  p.translations = { ...p.translations, [code]: {} };
+  return true;
+}
+export function removeLanguage(p, code) {
+  const { [code]: _, ...rest } = p.translations ?? {};
+  if (Object.keys(rest).length) p.translations = rest; else delete p.translations;
+}
+
+// 各句的狀態，每一項都是台詞 id。過長和原文已變更只看有譯文的句子。
+export function translationStatus(p, code) {
+  const byId = p.translations?.[code] ?? {}, out = { total: p.lines.length, done: 0, missing: [], changed: [], tooLong: [] };
+  for (const l of sortLines(p.lines)) {
+    const entry = byId[l.id];
+    if (!entry?.text.trim()) { out.missing.push(l.id); continue; }
+    out.done++;
+    if (entry.src !== l.text) out.changed.push(l.id);
+    if (tooLongToSay(entry.text, l)) out.tooLong.push(l.id);
+  }
+  return out;
+}
+
+// 翻譯表的每一列。合唱的同一句放在一列，譯文不同時分開，才不會互相蓋掉。
+// together 是正在輸入的那一列：打字途中譯文剛好和別列相同，也不要合在一起。
+export function translationRows(groups, byId = {}, together = new Set()) {
+  return groups.flatMap((group) => {
+    const rows = new Map();
+    for (const l of group) {
+      const entry = byId[l.id];
+      const key = together.has(l.id) ? 'editing' : !entry?.text.trim() ? '' : JSON.stringify(entry.src === l.text ? [entry.text] : [entry.text, entry.src]);
+      if (rows.has(key)) rows.get(key).push(l); else rows.set(key, [l]);
+    }
+    return [...rows.values()];
+  });
+}
+
+// 填這幾句的譯文，空白就是刪掉
+export function setTranslation(p, code, ids, text) {
+  const value = text.slice(0, LIMITS.translation);
+  p.translations ??= {};
+  const byId = p.translations[code] ??= {};
+  for (const l of p.lines) {
+    if (!ids.includes(l.id)) continue;
+    if (value.trim()) byId[l.id] = { text: value, src: l.text }; else delete byId[l.id];
+  }
+}
+// 原文改過但譯文仍然適用：把目前的原文記成翻譯當時的原文
+export function keepTranslation(p, code, ids) {
+  const byId = p.translations?.[code] ?? {};
+  for (const l of p.lines) if (ids.includes(l.id) && byId[l.id]) byId[l.id].src = l.text;
 }
 
 // grouped 為 true 時合唱每組只有一列，方便手填。原文若還只是占位（和某個譯文相同）就留空。

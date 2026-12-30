@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { LIMITS, TAGS, cleanTag, fmt } from '../core/core.js';
+import { LANGUAGES, LIMITS, TAGS, cleanTag, fmt, languageName } from '../core/core.js';
 import { commit, project } from '../state/editor';
 import { nowMs, seek } from '../state/playback';
 import { toast } from '../state/toasts';
 
-const LANGUAGES: Record<string, string> = { 'zh-TW': '繁體中文', 'zh-CN': '簡體中文', ja: '日文', en: '英文', ko: '韓文', es: '西班牙文', fr: '法文', de: '德文', pt: '葡萄牙文', it: '義大利文', ru: '俄文', tr: '土耳其文', th: '泰文', vi: '越南文', id: '印尼文' };
 const RATINGS = { '': '還沒選', all: '全年齡', '16+': '16+', '18+': '18+' };
 
-const languages = computed(() => ({ ...LANGUAGES, [project.value.language]: LANGUAGES[project.value.language] ?? project.value.language }));
+const languages = computed(() => ({ ...LANGUAGES, [project.value.language]: languageName(project.value.language) }));
 const tags = computed(() => project.value.tags ?? []);
 const custom = computed(() => project.value.customTags ?? []);
 const customFull = computed(() => custom.value.length >= LIMITS.customTags);
