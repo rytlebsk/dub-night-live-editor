@@ -2,9 +2,9 @@
 // 畫面是 tauri.conf.json 的 frontendDist，編譯時包進執行檔；外殼不認得裡面的內容。
 #![windows_subsystem = "windows"]
 
-use dnl_core::api::{Api, Request};
+use dnl_core::{api::{Api, Request}, log::Log};
 use std::collections::{HashMap, HashSet};
-use std::path::{absolute, PathBuf};
+use std::path::{absolute, Path, PathBuf};
 use std::ptr::null;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -13,10 +13,12 @@ use tauri::http::{Response, StatusCode};
 use tauri::webview::{Color, NewWindowResponse};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_window_state::StateFlags;
+use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
 use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
+use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONWARNING, MB_YESNO, SW_SHOWNORMAL,
@@ -51,7 +53,17 @@ fn game_running() -> bool {
 
 fn open_outside(url: &Url) {
     if !matches!(url.scheme(), "http" | "https" | "mailto") { return; }
-    unsafe { ShellExecuteW(std::ptr::null_mut(), wide("open").as_ptr(), wide(url.as_str()).as_ptr(), null(), null(), SW_SHOWNORMAL); }
+    shell_open(url.as_str());
+}
+fn shell_open(target: &str) {
+    unsafe { ShellExecuteW(std::ptr::null_mut(), wide("open").as_ptr(), wide(target).as_ptr(), null(), null(), SW_SHOWNORMAL); }
+}
+
+fn windows_version() -> String {
+    let mut v: OSVERSIONINFOW = unsafe { std::mem::zeroed() };
+    v.dwOSVersionInfoSize = size_of::<OSVERSIONINFOW>() as u32;
+    unsafe { RtlGetVersion(&mut v) };
+    format!("{}.{}.{}", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber)
 }
 
 fn arg(name: &str) -> Option<PathBuf> {
@@ -76,6 +88,7 @@ fn close(window: WebviewWindow, api: Arc<Api>, title: String) {
         if !yes { return; }
     }
     api.finish_writes(Duration::from_secs(5));
+    api.log.write("exit", &[]);
     let _ = window.destroy();
 }
 
@@ -88,6 +101,13 @@ fn show(app: &AppHandle) {
 }
 
 fn main() {
+    let log = Arc::new(Log::new(arg("--logs").unwrap_or_else(||
+        PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("dev.rytlebsk.dnl-editor").join("logs"))));
+    std::panic::set_hook(Box::new({
+        let log = log.clone(); // 只記位置，訊息裡可能有專案內容
+        move |info| log.write("panic", &[("at", info.location().map_or("?".into(), |l| format!("{}:{}", l.file(), l.line())))])
+    }));
+    let starting = log.clone();
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .plugin(tauri_plugin_window_state::Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build())
@@ -110,7 +130,7 @@ fn main() {
                 }));
             });
         })
-        .setup(|app| {
+        .setup(move |app| {
             let title = app.config().product_name.clone().unwrap_or_else(|| app.package_info().name.clone());
             let projects = match arg("--projects") {
                 Some(dir) => dir,
@@ -124,7 +144,13 @@ fn main() {
             let names: HashSet<String> = assets.iter().map(|(k, _)| k.trim_start_matches('/').to_owned()).collect();
             // 解析器找不到檔案時會改給 index.html，所以先確認真的有這個檔
             let ui = move |name: &str| names.contains(name).then(|| assets.get(name.to_owned()).map(|a| a.bytes)).flatten();
-            let api = Arc::new(Api::new(absolute(projects)?, absolute(backups)?, ui, game_running));
+            let version = app.package_info().version.to_string();
+            let (windows, webview) = (windows_version(), tauri::webview_version().unwrap_or_else(|_| "?".into()));
+            log.write("start", &[("version", version.clone()), ("windows", windows.clone()), ("webview2", webview.clone())]);
+            let mut api = Api::new(absolute(projects)?, absolute(backups)?, log, ui, game_running);
+            api.about = serde_json::json!({ "version": version, "windows": windows, "webview2": webview });
+            api.open_folder = Box::new(|dir: &Path| shell_open(&dir.to_string_lossy()));
+            let api = Arc::new(api);
             app.manage(api.clone());
 
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol(Url::parse("dnl://localhost/")?))
@@ -161,6 +187,7 @@ fn main() {
         })
         .run(tauri::generate_context!());
     if let Err(e) = result {
+        starting.write("start-failed", &[("message", starting.clean(&e.to_string()))]);
         let text = format!("無法啟動。\n\n{e}\n\n如果是第一次使用，請確認已安裝 Microsoft Edge WebView2 Runtime。");
         unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide("Dub Night Live 編輯器").as_ptr(), MB_ICONERROR); }
         std::process::exit(1);

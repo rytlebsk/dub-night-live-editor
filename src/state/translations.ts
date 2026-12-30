@@ -4,6 +4,7 @@ import type { Line, TranslationIssue } from '../core/core.js';
 import { hint } from './commands';
 import { CANCEL, ask } from './dialogs';
 import { commit, project, sorted, state } from './editor';
+import { record } from '../lib/log';
 
 export type Filter = 'all' | TranslationIssue;
 
@@ -49,17 +50,20 @@ export function type(language: string, lines: readonly Line[], text: string) {
   commit(`translation-${language}-${lines[0]!.id}`);
 }
 export function keep(language: string, lines: readonly Line[]) {
+  record('keepTranslation');
   for (const l of lines) view.kept.add(l.id);
   core.keepTranslation(project.value, language, idsOf(lines));
   commit();
 }
 
 export function add(language: string) {
+  record('addLanguage');
   if (!core.addLanguage(project.value, language)) return;
   commit();
   show(language, 'all');
 }
 export async function remove(language: string) {
+  record('removeLanguage');
   const name = core.languageName(language), undo = hint('undo');
   const text = `會刪掉${name}的 ${statuses.value.get(language)!.done} 句譯文。${undo ? `之後可以按 ${undo} 復原。` : '之後可以復原。'}`;
   if (!await ask<true>(`移除${name}翻譯`, text, [CANCEL, { label: '移除', value: true, primary: true }])) return;

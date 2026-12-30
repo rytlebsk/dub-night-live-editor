@@ -2,8 +2,9 @@
 import { nextTick, ref } from 'vue';
 import GeneralPage from './settings/GeneralPage.vue';
 import KeysPage from './settings/KeysPage.vue';
+import SupportPage from './settings/SupportPage.vue';
 
-const PAGES = { general: { name: '一般', view: GeneralPage }, keys: { name: '快捷鍵', view: KeysPage } };
+const PAGES = { general: { name: '一般', view: GeneralPage }, keys: { name: '快捷鍵', view: KeysPage }, support: { name: '問題回報', view: SupportPage } };
 type PageId = keyof typeof PAGES;
 const ids = Object.keys(PAGES) as PageId[];
 

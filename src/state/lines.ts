@@ -13,6 +13,7 @@ import { isPlaying, isWaiting, loop, nowMs, play, stop } from './playback';
 import { settings } from './settings';
 import { reveal } from './timeline';
 import { toast } from './toasts';
+import { record } from '../lib/log';
 
 const { LIMITS } = core;
 
@@ -24,6 +25,7 @@ function full(extra = 1) {
 
 /* ---------- 新增、刪除、複製 ---------- */
 export function addLine(ms = nowMs(), character = selected.value[0]?.character) {
+  record('addLine');
   if (full()) return;
   const line = core.newLine(project.value, ms, character);
   project.value.lines.push(line);
@@ -41,6 +43,7 @@ export function addLine(ms = nowMs(), character = selected.value[0]?.character) 
 }
 
 export function removeLines() {
+  record('removeLines');
   const gone = state.sel;
   if (!gone.length) return;
   core.removeLines(project.value, gone);
@@ -51,6 +54,7 @@ export function removeLines() {
 }
 
 export function duplicate() {
+  record('duplicate');
   if (!state.sel.length || full(state.sel.length)) return;
   const last = Math.max(...selected.value.map((l) => l.end_ms));
   const { copy, apply } = draft();
@@ -59,6 +63,7 @@ export function duplicate() {
 }
 
 export function copyDown() {
+  record('copyDown');
   if (!state.sel.length) return toast('請先選取台詞');
   if (project.value.characters.length < 2) return toast('只有一個角色，請先在「角色」分頁新增');
   const { copy, apply } = draft();
@@ -70,6 +75,7 @@ export function copyDown() {
 }
 
 export async function chorus() {
+  record('chorus');
   const to = await openDialog<string[]>(ChorusDialog, { count: state.sel.length, characters: project.value.characters });
   if (!to) return;
   const { copy, apply } = draft();
@@ -83,6 +89,7 @@ export async function chorus() {
 
 /* ---------- 切開、合併、換角色、時間 ---------- */
 export function split() {
+  record('split');
   const t = nowMs();
   const targets = (state.sel.length ? selected.value : project.value.lines).filter((l) => l.start_ms < t && l.end_ms > t);
   if (!targets.length) return toast('播放點不在台詞上');
@@ -94,6 +101,7 @@ export function split() {
 }
 
 export function merge() {
+  record('merge');
   const { copy, apply } = draft();
   const ids = core.mergeLines(copy, state.sel);
   if (!ids) return toast('要選取同一個角色的兩句以上才能合併');
@@ -103,6 +111,7 @@ export function merge() {
 }
 
 export function moveLanes(dir: -1 | 1) {
+  record('moveLanes');
   if (!state.sel.length) return toast('請先選取台詞');
   if (!core.moveLanes(project.value, state.sel, dir)) return toast(dir < 0 ? '已經在最上面的角色' : '已經在最下面的角色');
   commit();
@@ -110,6 +119,7 @@ export function moveLanes(dir: -1 | 1) {
 }
 
 export function assign(character: string | undefined) {
+  record('assign');
   if (!character || !state.sel.length) return;
   core.assignLines(project.value, state.sel, character);
   editSelected((l) => { l.draft = false; });
@@ -127,6 +137,7 @@ export function setTime(l: Line, edge: Edge, ms: number) {
   commit();
 }
 export function trimToPlayhead(edge: Edge) {
+  record('trimToPlayhead');
   const [line, more] = selected.value, t = Math.round(nowMs());
   if (!line) return toast('請先選取台詞');
   if (!more) return setTime(line, edge, t);
@@ -139,19 +150,23 @@ export function trimToPlayhead(edge: Edge) {
 }
 // 選取的台詞同一端一起提早或延後，規則和拖兩端相同
 export function trim(edge: Edge, ms: number, key: string | null = null) {
+  record('trim');
   if (!state.sel.length) return toast('請先選取台詞');
   if (core.trimLines(project.value, state.sel, edge, ms)) commit(key);
 }
 export function shift(ms: number, key: string | null = null) {
+  record('shift');
   if (core.shiftLines(project.value, state.sel, ms)) commit(key);
 }
 
 /* ---------- 播放 ---------- */
 export function playSelection() {
+  record('playSelection');
   const first = selected.value[0];
   if (first) play({ start: first.start_ms / 1000, end: Math.max(...selected.value.map((l) => l.end_ms)) / 1000 });
 }
 export function togglePlay() {
+  record('togglePlay');
   if (isPlaying() || isWaiting()) stop();
   else if (loop.value && state.sel.length) playSelection();
   else play();
@@ -159,6 +174,7 @@ export function togglePlay() {
 
 /* ---------- 取代、字幕、CSV ---------- */
 export async function replaceText() {
+  record('replaceText');
   const answer = await openDialog<{ find: string; to: string; only: boolean }>(ReplaceDialog, { count: state.sel.length });
   if (!answer?.find) return;
   const n = core.replaceText(project.value, state.sel.length && answer.only ? state.sel : null, answer.find, answer.to);
@@ -167,6 +183,7 @@ export async function replaceText() {
 }
 
 export async function addCues(cues: readonly Cue[], title: string) {
+  record('addCues');
   if (!cues.length) return toast('沒有讀到任何字幕');
   const p = project.value;
   const answer = await openDialog<{ mode: 'add' | 'replace'; character: string; skipEvents: boolean }>(CuesDialog,
@@ -184,12 +201,14 @@ export const importSrt = async (file: File) => addCues(core.parseSrt(await file.
 export const exportSrt = () => downloadText(core.toSrt(project.value), project.value.title, '.srt');
 
 export async function exportCsv() {
+  record('exportCsv');
   const go = await ask<'all' | 'grouped'>('匯出 CSV', '格式和遊戲的翻譯 CSV 相同。手動填歌詞時選「合唱一列」，填一次就會套用到整組；交給遊戲讀取時選「每句一列」。',
     [CANCEL, { label: '每句一列', value: 'all' }, { label: '合唱一列', value: 'grouped', primary: true }]);
   if (go) downloadText(core.toCsv(project.value, { grouped: go === 'grouped' }), project.value.title, go === 'grouped' ? '.歌詞對照.csv' : '.lines.csv');
 }
 
 export async function importCsv(file: File) {
+  record('importCsv');
   let text: string;
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()); }
   catch { return void ask('讀不了這個 CSV', '檔案不是 UTF-8 編碼，日文可能已經遺失。請在 Excel 用「另存新檔」選「CSV UTF-8（逗號分隔）」，確認日文還在，再匯入一次。'); }

@@ -6,12 +6,14 @@ import { CANCEL, ask, openDialog } from './dialogs';
 import { adopt, close, dirty, markSaved, snapshot, state, view } from './editor';
 import { loadAudio, stop } from './playback';
 import { box, fit } from './timeline';
+import { record, recordError } from '../lib/log';
 import { toast } from './toasts';
 
 /* ---------- 專案清單 ---------- */
 export const shelf = ref<{ status: Status; projects: ProjectSummary[] } | { error: string } | null>(null);
 
 export async function showShelf() {
+  record('showShelf');
   stop(); close();
   view.value = 'shelf';
   history.replaceState(null, '', '/');
@@ -36,7 +38,7 @@ export async function openProject(id: string) {
   box.value?.scrollTo(0, 0);
   fit();
   try { await loadAudio(id, state.project!); }
-  catch (e) { if (state.id === id) toast(`聲音載入失敗：${messageOf(e)}`); }
+  catch (e) { recordError(e); if (state.id === id) toast(`聲音載入失敗：${messageOf(e)}`); }
 }
 
 /* ---------- 存檔 ---------- */
@@ -87,6 +89,7 @@ async function askLeave() {
 /* ---------- 備份 ---------- */
 export const browseBackups = () => hold(pickBackup);
 async function pickBackup() {
+  record('backups');
   const id = state.id!;
   try {
     const pick = await openDialog<Backup>(BackupsDialog, { list: await api.backups(id) });

@@ -2,6 +2,7 @@ import { computed } from 'vue';
 import SettingsDialog from '../components/dialogs/SettingsDialog.vue';
 import { clamp } from '../core/core.js';
 import { labelOf, resolve } from '../lib/keys';
+import { record } from '../lib/log';
 import { openDialog } from './dialogs';
 import { project, select, sorted, state, step } from './editor';
 import * as lines from './lines';
@@ -12,7 +13,7 @@ import { settings } from './settings';
 // typing：在輸入框裡也能用，不然瀏覽器會跳出存檔或加入書籤
 interface Command { name: string; keys: string[]; run: () => unknown; typing?: boolean }
 
-export const showSettings = (start: 'general' | 'keys' = 'general') => void openDialog(SettingsDialog, { start });
+export const showSettings = (start: 'general' | 'keys' = 'general') => { record('settings'); void openDialog(SettingsDialog, { start }); };
 const move = (ms: number) => () => seek(nowMs() + ms);
 function selectNeighbour(d: -1 | 1) {
   const order = sorted.value, i = order.findIndex((l) => l.id === state.sel[0]);

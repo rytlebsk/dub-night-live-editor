@@ -250,18 +250,41 @@ const openSettings = async () => { await page.locator('#settings').click(); awai
 const openKeys = async () => { await openSettings(); await page.locator('#dialog').getByRole('tab', { name: '快捷鍵' }).click(); await page.locator('#dialog dl.keys').waitFor(); };
 const autosave = async (set) => { await openSettings(); const el = page.locator('#autosave'); if (set !== undefined) await el.selectOption(set); const v = await el.inputValue(); await closeDialog(); return v; };
 const closeDialog = async () => { await dlg('關閉').click(); await until(() => page.locator('#dialog').evaluate((d) => d.open), false); };
-test('設定：兩頁大小一樣、鍵盤換頁、立刻生效並記住；專案清單也能開', async () => {
+test('設定：每頁大小一樣、鍵盤換頁、立刻生效並記住；專案清單也能開', async () => {
   await page.goto(URL_); await page.locator('.card').first().waitFor(); assert.equal(await autosave('10'), '10'); assert.equal(await page.locator('.card').count(), 3);
   await open(); assert.equal(await page.locator('header #autosave, #help').count(), 0); assert.equal(await page.locator('#settings').getAttribute('title'), 'Ctrl+,');
   const tabs = page.locator('#dialog').getByRole('tab'), now = () => page.locator('#dialog [aria-selected=true]').textContent(), size = () => page.locator('#dialog').boundingBox();
   await row('l1').locator('input').focus(); await key('Control+,'); await page.locator('#autosave').waitFor(); assert.equal(await page.locator('#autosave').inputValue(), '10'); // 打字時也能開
   assert.equal(await now(), '一般'); const s = await size(); assert.ok(await tabs.first().evaluate((el) => el === document.activeElement));
-  await key('ArrowRight'); assert.equal(await now(), '快捷鍵'); assert.ok(await tabs.last().evaluate((el) => el === document.activeElement)); assert.deepEqual(await size(), s);
+  await key('ArrowRight'); assert.equal(await now(), '快捷鍵'); assert.ok(await tabs.nth(1).evaluate((el) => el === document.activeElement)); assert.deepEqual(await size(), s);
   await page.locator('#settings-page').evaluate((el) => { el.scrollTop = 9999; }); assert.ok(await page.locator('#settings-page').evaluate((el) => el.scrollTop > 200)); assert.equal(await page.locator('#dialog').evaluate((el) => el.scrollHeight <= el.clientHeight), true);
   for (const el of [tabs.first(), dlg('關閉'), page.locator('#dialog h2')]) { const r = await el.boundingBox(); assert.ok(r.y >= s.y && r.y + r.height <= s.y + s.height); }
-  await key('Home'); assert.equal(await now(), '一般'); await key('ArrowLeft'); assert.equal(await now(), '快捷鍵'); await key('Escape'); await until(() => page.locator('#dialog').evaluate((d) => d.open), false);
-  await key('Escape'); await key('?'); await until(now, '快捷鍵'); await closeDialog(); // 先離開輸入框
+  await key('Home'); assert.equal(await now(), '一般'); await key('ArrowLeft'); assert.equal(await now(), '問題回報'); assert.deepEqual(await size(), s); await key('Escape'); await until(() => page.locator('#dialog').evaluate((d) => d.open), false);
+  await until(() => page.locator('#dialog [role=tab]').count(), 0); await key('Escape'); await key('?'); await until(now, '快捷鍵'); await closeDialog(); // 先離開輸入框
   await page.setViewportSize({ width: 700, height: 480 }); await openKeys(); const small = await size(); assert.ok(small.y >= 0 && small.y + small.height <= 480); assert.ok(await dlg('關閉').isVisible()); await closeDialog();
+});
+test('紀錄：只送指令名稱，錯誤不帶專案內容；匯出、清除', async () => {
+  const sent = []; page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/api/log')) sent.push(r.postData()); });
+  await fetch(`${URL_}api/log`, { method: 'DELETE', headers: { 'X-DNL-Editor': '1' } });
+  await open('rich'); await row('l1').locator('input').fill('Secret line'); await key('Escape'); await key('Control+d'); await key('Control+z'); await key('Control+z'); await key('Control+y');
+  await page.evaluate(() => { window.dispatchEvent(new ErrorEvent('error', { error: new TypeError('cannot read Secret line of "abc"') })); void Promise.reject(new Error('慢慢來 failed')); });
+  await until(() => errors.length, 1); errors.length = 0; // 上面故意丟的
+  const support = async () => { await key('Control+,'); await page.locator('#dialog').getByRole('tab', { name: '問題回報' }).click(); }; await support(); await page.getByText('目前版本 0.0.0').waitFor();
+  const file = await downloaded(() => dlg('匯出紀錄').click()); assert.equal(file.name, 'dub-night-live-editor.log'); await page.getByText('匯出了').waitFor();
+  const events = file.text.trim().split('\n').map((l) => JSON.parse(l)), names = events.filter((e) => e.type === 'command').map((e) => `${e.name}×${e.times}`);
+  assert.deepEqual(names, ['copyDown×1', 'undo×2', 'redo×1', 'settings×1']);
+  const bad = events.filter((e) => e.type === 'error'); assert.deepEqual(bad.map((e) => e.message), ['TypeError: cannot read … of "abc"', 'Error: … failed']);
+  for (const text of [...sent, file.text]) assert.doesNotMatch(text, /Secret|慢慢來|各種狀況|小桃|rich0001/);
+  await dlg('清除紀錄').click(); await page.getByText('紀錄清除了').waitFor(); await dlg('匯出紀錄').click(); await page.getByText('還沒有紀錄').waitFor();
+});
+test('紀錄：寫不進去時照常編輯和存檔', async () => {
+  await page.route('**/api/log', (r) => r.abort()); await open(); await row('l1').locator('input').fill('照常'); await key('Escape'); await key('Control+d'); await page.evaluate(() => window.__dnlDirty()); await save(); assert.equal((await disk()).lines[0].text, '照常');
+  await key('Control+,'); await page.locator('#dialog').getByRole('tab', { name: '問題回報' }).click(); await dlg('匯出紀錄').click(); await page.getByText('沒有成功').waitFor();
+});
+test('回報問題：網址只有版本和系統資訊', async () => {
+  await open('rich'); await page.context().route('https://github.com/**', (r) => r.fulfill({ body: 'ok' })); await key('Control+,'); await page.locator('#dialog').getByRole('tab', { name: '問題回報' }).click(); await page.getByText('目前版本').waitFor();
+  const go = async (name) => { const [popup] = await Promise.all([page.waitForEvent('popup'), dlg(name).click()]); await popup.waitForURL('https://github.com/**'); const url = new URL(popup.url()); await popup.close(); return [url.pathname, Object.fromEntries(url.searchParams)]; };
+  assert.deepEqual(await go('回報問題'), ['/rytlebsk/dub-night-live-editor/issues/new', { template: 'bug.yml', version: '0.0.0', system: 'Windows 10.0.0，WebView2 1.0' }]); assert.deepEqual((await go('建議功能'))[1], { template: 'feature.yml' });
 });
 test('新增台詞後直接輸入文字：開和關 × 按 N、按鈕、點兩下', async () => {
   await open(); await page.waitForTimeout(600); const c2 = await page.locator('.lane[data-char="c2"]').boundingBox(), l2 = await box('l2');

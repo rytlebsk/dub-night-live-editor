@@ -1,6 +1,7 @@
 import { computed, nextTick, reactive, ref, toRaw } from 'vue';
 import * as core from '../core/core.js';
 import type { Character, Line, Project } from '../core/core.js';
+import { record } from '../lib/log';
 import { isPlaying, seek } from './playback';
 
 export type Tab = 'lines' | 'translations' | 'cast' | 'info' | 'check';
@@ -83,6 +84,7 @@ export function commit(key: string | null = null) {
 export function step(d: -1 | 1) {
   const to = history.at + d, s = steps[to];
   if (s === undefined) return;
+  record(d < 0 ? 'undo' : 'redo');
   lastKey = null;
   sync(to);
   overwrite(JSON.parse(s));

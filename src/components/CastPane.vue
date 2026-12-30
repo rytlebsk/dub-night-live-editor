@@ -4,6 +4,7 @@ import RemoveCharacterDialog from './dialogs/RemoveCharacterDialog.vue';
 import * as core from '../core/core.js';
 import type { Character } from '../core/core.js';
 import { mediaUrl } from '../lib/api';
+import { record } from '../lib/log';
 import { openDialog } from '../state/dialogs';
 import { commit, project, select, sorted, state } from '../state/editor';
 import { grabPortrait, uploadPortrait } from '../state/portrait';
@@ -27,12 +28,14 @@ async function swap(i: number, j: number, e: Event) {
 }
 
 function add() {
+  record('addCharacter');
   const list = project.value.characters, n = list.length + 1, used = new Set(list.map((c) => c.color));
   list.push({ id: `c${n}-${core.uid().slice(0, 3)}`, name: `角色 ${n}`, color: core.CAST_COLORS.find((c) => !used.has(c)) ?? core.CAST_COLORS[0]! });
   commit();
 }
 
 async function remove(c: Character) {
+  record('removeCharacter');
   const p = project.value, others = p.characters.filter((x) => x.id !== c.id);
   if (count(c)) {
     const go = await openDialog<{ moveTo: string | null }>(RemoveCharacterDialog, { name: c.name, count: count(c), others });

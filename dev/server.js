@@ -46,7 +46,9 @@ function gameRunning() {
   });
 }
 
+// 紀錄的檔案、大小上限和內容清理只在 Rust 版，這裡只留在記憶體，給畫面測試用
 export function createServer({ projectsDir, backupsDir, isGameRunning = gameRunning, autoBackupMs = 600000 }) {
+  let log = '';
   const dirOf = (id) => {
     if (!/^[\w-]{1,64}$/.test(id)) throw new HttpError(400, 'bad-id', '專案編號不正確');
     return path.join(projectsDir, id);
@@ -173,6 +175,11 @@ export function createServer({ projectsDir, backupsDir, isGameRunning = gameRunn
       && parts.length === shape.length && shape.every((s, i) => s === null || s === parts[i]);
 
     if (is('GET', 'api', 'status')) return json({ projectsDir, found: await exists(projectsDir), gameRunning: await isGameRunning() });
+    if (is('GET', 'api', 'about')) return json({ version: '0.0.0', windows: '10.0.0', webview2: '1.0' });
+    if (is('GET', 'api', 'log')) return json({ text: log });
+    if (is('POST', 'api', 'log')) { for (const e of (await body(1e6)).events ?? []) log += `${JSON.stringify(e)}\n`; return json({}); }
+    if (is('DELETE', 'api', 'log')) { log = ''; return json({}); }
+    if (is('POST', 'api', 'log', 'open')) return json({});
     if (is('GET', 'api', 'projects')) return json(await list());
     if (is('GET', 'api', 'projects', null)) { const { project, hash } = await load(parts[2]); return json({ project, hash }); }
     if (is('PUT', 'api', 'projects', null)) { const b = await body(); return json(await store(parts[2], b.project, b)); }

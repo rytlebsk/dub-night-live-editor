@@ -1,6 +1,7 @@
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { clamp, regroup, trimRange } from '../core/core.js';
 import { clickLine, commit, jumpTo, project, select, selection, state } from '../state/editor';
+import { record } from '../lib/log';
 import { addLine } from '../state/lines';
 import { nowMs, seek } from '../state/playback';
 import { box, dragging, msAt, preview, scale, snap, type Place } from '../state/timeline';
@@ -100,6 +101,7 @@ export function useTimelinePointer() {
         const moved = [...result].filter(([key, at]) => at.character !== from.get(key)!.character).map(([key]) => key);
         regroup(p, moved, () => { for (const l of p.lines) Object.assign(l, result.get(l.id)); });
         commit();
+        record(mode === 'move' ? 'dragLines' : 'resizeLines');
       } else if (!extend) { if (e.altKey && !cancelled) jumpTo(id); else select([id]); }
     });
   }

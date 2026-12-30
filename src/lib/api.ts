@@ -1,4 +1,5 @@
 import type { Project } from '../core/core.js';
+import type { LogEvent } from './log';
 
 export interface Status { projectsDir: string; found: boolean; gameRunning: boolean }
 export interface ProjectSummary {
@@ -7,6 +8,7 @@ export interface ProjectSummary {
   characters: { name: string; color: string }[];
 }
 export interface Backup { name: string; editedAt: number; title: string; lines: number; characters: number }
+export interface About { version: string; windows: string; webview2: string }
 export interface Stored { project: Project; hash: string }
 
 export class ApiError extends Error {
@@ -33,6 +35,11 @@ export const mediaUrl = (id: string, file = '') => `/media/${id}/${file}`;
 export const thumbUrl = (id: string) => `${at(id)}/thumb`;
 
 export const api = {
+  about: () => request<About>('GET', '/api/about'),
+  log: (events: LogEvent[]) => request<void>('POST', '/api/log', { events }),
+  readLog: () => request<{ text: string }>('GET', '/api/log'),
+  clearLog: () => request<void>('DELETE', '/api/log'),
+  openLog: () => request<void>('POST', '/api/log/open'),
   status: () => request<Status>('GET', '/api/status'),
   projects: () => request<ProjectSummary[]>('GET', '/api/projects'),
   project: (id: string) => request<Stored>('GET', at(id)),

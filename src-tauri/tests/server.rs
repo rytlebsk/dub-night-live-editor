@@ -1,5 +1,5 @@
 //! 原版 test/server.test.js 的案例，直接呼叫 Api，不經過視窗也不開連接埠。
-use dnl_core::{api::{Api, Request, Response}, json, rules::structure_errors};
+use dnl_core::{api::{Api, Request, Response}, json, log::Log, rules::structure_errors};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -32,7 +32,7 @@ fn setup() -> Setup {
     let game = Arc::new(AtomicBool::new(false));
     let on = game.clone();
     let ui = |name: &str| (name == "index.html").then(|| b"<!doctype html>".to_vec());
-    let api = Api::new(projects, backups.clone(), ui, move || on.load(Ordering::SeqCst));
+    let api = Api::new(projects, backups.clone(), Arc::new(Log::new(root.join("logs"))), ui, move || on.load(Ordering::SeqCst));
     Setup { root, file, backups, game, api }
 }
 
@@ -257,4 +257,50 @@ fn 結構檢查擋下壞資料() {
     assert_eq!(errors(vec![line("x", 0, 100, "nobody")]), 1);
     assert_eq!(errors(vec![line("x", 0, 100, "c1"), line("x", 0, 100, "c1")]), 1);
     assert!(!structure_errors(&Value::Null).is_empty());
+}
+
+#[test]
+fn 紀錄_只有代碼和短雜湊_沒有專案內容() {
+    let s = setup();
+    let p = s.project();
+    assert_eq!(s.put(&p["hash"], &with(p["project"].clone(), json!({ "title": "秘密標題" })), false).0, 200);
+    let bad = with(p["project"].clone(), json!({ "lines": [{ "id": "l1", "text": "秘密台詞" }] }));
+    assert_eq!(s.put(&p["hash"], &bad, false).0, 400); // 錯誤訊息裡有台詞
+    s.game.store(true, Ordering::SeqCst);
+    assert_eq!(s.put(&s.project()["hash"], &p["project"], false).0, 423);
+    let events = json!({ "events": [
+        { "type": "command", "name": "split", "times": 3 }, { "type": "command", "name": "壞\n名稱" }, { "type": "other", "name": "x" },
+        { "type": "error", "message": "Unexpected token '秘', \"{秘密: Alice\" is not valid JSON 秘密\nfake line", "stack": "f@index.js:1:2" },
+    ] });
+    assert_eq!(s.send("POST", "/api/log", &events).0, 200);
+    let text = s.get("/api/log")["text"].as_str().unwrap().to_owned();
+    for want in [" open project=", " save project=", "how=manual result=ok", "result=invalid", "result=game-running", "command name=split times=3", "ui-error times=1 message=Unexpected token '…', \"…\" is not valid JSON … fake line at=f@index.js:1:2"] { assert!(text.contains(want), "{want}\n{text}"); }
+    for no in ["秘", "哈囉", "舊標題", "甲", "Alice", ID] { assert!(!text.contains(no), "{no}\n{text}"); }
+    assert_eq!(text.lines().count(), 7, "{text}"); // 2 次開啟、3 次存檔、指令、錯誤
+    assert_eq!(s.raw("POST", "dnl.localhost", "/api/log", &[], b"{}").status, 403);
+    assert_eq!(s.send("DELETE", "/api/log", &Value::Null).0, 200);
+    assert_eq!(s.get("/api/log")["text"], "");
+}
+
+#[test]
+fn 紀錄_使用者資料夾和名稱換掉() {
+    let log = Log::with(env::temp_dir(), 1000, r"C:\Users\王小明", "王小明", "MY-PC");
+    assert_eq!(log.clean(r"open C:\users\王小明\a.txt on my-pc, c:/users/王小明/b, 王小明"), r"open %USERPROFILE%\a.txt on %COMPUTERNAME%, %USERPROFILE%/b, %USERNAME%");
+    assert_eq!(log.clean("can't read `x"), "can't read `…");
+}
+
+#[test]
+fn 紀錄_有總大小上限_寫不進去也沒事() {
+    let s = setup();
+    let log = Log::with(s.root.join("small"), 1000, "", "", "");
+    for n in 0..500 { log.write("test", &[("n", n.to_string())]); }
+    let total: u64 = fs::read_dir(&log.dir).unwrap().map(|f| f.unwrap().metadata().unwrap().len()).sum();
+    assert!(total <= 5000 && fs::read_dir(&log.dir).unwrap().count() == 5, "{total}");
+    let text = log.read();
+    assert!(text.ends_with("n=499\n") && !text.contains("n=0\n"));
+    let numbers: Vec<u32> = text.lines().map(|l| l.rsplit('=').next().unwrap().parse().unwrap()).collect();
+    assert!(numbers.windows(2).all(|w| w[1] == w[0] + 1)); // 依時間排好，中間沒有漏
+    let blocked = Log::with(s.file.clone(), 1000, "", "", ""); // 資料夾的位置是一個檔案
+    blocked.write("test", &[]);
+    assert_eq!(blocked.read(), "");
 }

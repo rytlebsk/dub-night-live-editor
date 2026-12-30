@@ -8,12 +8,14 @@ import win
 from win import App, until
 
 ROOT = Path(__file__).resolve().parent.parent
+busy = [p.pid for p in psutil.process_iter(['name']) if (p.info['name'] or '').lower() in ('dub night live 編輯器.exe', 'dnl-shell.exe')]
+if busy: sys.exit(f'已經有編輯器開著（程序 {busy}），同時只能開一個，沒有測試')
 exe = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / 'src-tauri/target/release/Dub Night Live 編輯器.exe').resolve()
 T = ROOT / '.e2e'
 shutil.rmtree(T, ignore_errors=True)
 ID = 'demo0001-0000-4000-8000-000000000001'
 for side in ('app', 'node'): shutil.copytree(ROOT / 'test/demo', T / side / 'editor-projects' / ID)
-projects, backups, down = T / 'app/editor-projects', T / 'backups', T / 'downloads'
+projects, backups, down, logs = T / 'app/editor-projects', T / 'backups', T / 'downloads', T / 'logs'
 down.mkdir()
 FILE = projects / ID / 'project.json'
 bad = 0
@@ -31,7 +33,7 @@ def listening(pids): return sorted({c.laddr.port for c in psutil.net_connections
 def start(port=None):
     env = {'WEBVIEW2_USER_DATA_FOLDER': str(T / 'webview')}
     if port: env['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = f'--remote-debugging-port={port} --remote-allow-origins=* --mute-audio'
-    return App(str(exe), ['--projects', str(projects), '--backups', str(backups)], env)
+    return App(str(exe), ['--projects', str(projects), '--backups', str(backups), '--logs', str(logs)], env)
 def gone(app, pids):
     code = app.wait(12)
     left = until(lambda: not [p for p in pids if psutil.pid_exists(p)], 8)
@@ -253,6 +255,14 @@ try:
     ok('畫面卡死時會問', box and '畫面沒有回應' in box[1], box and box[1])
     win.press(box[0], 6)
     ok('選「是」關得掉，程序全部結束', gone(app, pids))
+
+    # 紀錄：有版本、存檔和指令，沒有專案內容和使用者名稱
+    log = (logs / 'editor.log').read_text('utf8'); print('\n'.join('INFO ' + l for l in log.splitlines()[:8]))
+    version = json.loads((ROOT / 'package.json').read_text('utf8'))['version']
+    ok('紀錄有版本、開啟、存檔、指令和關閉', all(w in log for w in (f' start version={version} windows=10.0.', ' open project=', ' save project=', 'result=game-running', 'how=forced result=ok', ' command name=settings', ' exit')))
+    p = json.loads(FILE.read_text('utf8'))
+    private = [ID, p['title'], *(c['name'] for c in p['characters']), *(l['text'] for l in p['lines']), '待って', os.environ['USERNAME'], os.environ['COMPUTERNAME'], str(T)]
+    ok('紀錄沒有專案內容和使用者名稱', not [w for w in private if w and w.lower() in log.lower()])
 
     # 不帶除錯埠：直接開一個專案網址做不到，所以停在清單，持續看有沒有監聽
     app = start(); ports, pids = set(), set()

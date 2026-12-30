@@ -1,5 +1,6 @@
 //! 原版 server.js 的所有 route。輸入一個請求、回傳一個回應，由外殼的自訂協定呼叫。
 use crate::json;
+use crate::log::{short_hash, Log};
 use crate::rules::{is_id, is_word, overlay, structure_errors};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -34,11 +35,11 @@ pub struct Response {
 }
 
 #[derive(Debug)]
-struct Fail { status: u16, code: String, message: String }
+struct Fail { status: u16, code: String, message: String, os: Option<i32>, logged: bool }
 type Result<T> = std::result::Result<T, Fail>;
 
 fn fail<T>(status: u16, code: &str, message: impl Into<String>) -> Result<T> {
-    Err(Fail { status, code: code.into(), message: message.into() })
+    Err(Fail { status, code: code.into(), message: message.into(), os: None, logged: false })
 }
 
 impl From<std::io::Error> for Fail {
@@ -50,7 +51,7 @@ impl From<std::io::Error> for Fail {
             ErrorKind::StorageFull => "ENOSPC",
             _ => "server",
         };
-        Fail { status: 500, code: code.into(), message: e.to_string() }
+        Fail { status: 500, code: code.into(), message: e.to_string(), os: e.raw_os_error(), logged: false }
     }
 }
 
@@ -68,6 +69,10 @@ pub struct Api {
     pub game_running: Box<dyn Fn() -> bool + Send + Sync>,
     /// 自動存檔覆蓋自己寫的版本時，隔這麼久才再備份一次
     pub auto_backup: Duration,
+    pub log: Arc<Log>,
+    /// 版本和系統資訊，回報問題時用
+    pub about: Value,
+    pub open_folder: Box<dyn Fn(&Path) + Send + Sync>,
     notes: Mutex<HashMap<String, Note>>,
     queues: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     writing: AtomicUsize,
@@ -77,10 +82,11 @@ impl Api {
     pub fn new(
         projects: PathBuf,
         backups: PathBuf,
+        log: Arc<Log>,
         ui: impl Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'static,
         game_running: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Self {
-        Self { projects, backups, ui: Box::new(ui), game_running: Box::new(game_running), auto_backup: Duration::from_secs(600), notes: Default::default(), queues: Default::default(), writing: Default::default() }
+        Self { projects, backups, ui: Box::new(ui), game_running: Box::new(game_running), auto_backup: Duration::from_secs(600), log, about: json!({}), open_folder: Box::new(|_| {}), notes: Default::default(), queues: Default::default(), writing: Default::default() }
     }
 
     /// 關閉前等手上的寫入做完，最多等 limit。
@@ -94,13 +100,40 @@ impl Api {
         if writes { self.writing.fetch_add(1, Ordering::SeqCst); }
         let result = catch_unwind(AssertUnwindSafe(|| self.guard(req, writes)));
         if writes { self.writing.fetch_sub(1, Ordering::SeqCst); }
-        let mut res = result.unwrap_or_else(|_| fail(500, "server", "編輯器內部錯誤")).unwrap_or_else(|e| Response {
-            status: e.status,
-            headers: vec![("Content-Type", JSON_TYPE.into())],
-            body: json::compact(&json!({ "error": e.code, "message": e.message })).into_bytes(),
+        let mut res = result.unwrap_or_else(|_| fail(500, "server", "編輯器內部錯誤")).unwrap_or_else(|e| {
+            if e.status >= 500 && !e.logged { self.log.write("request-failed", &[("route", route_name(&req.path)), ("result", reason(&e))]); }
+            Response {
+                status: e.status,
+                headers: vec![("Content-Type", JSON_TYPE.into())],
+                body: json::compact(&json!({ "error": e.code, "message": e.message })).into_bytes(),
+            }
         });
         if req.method == "HEAD" { res.body.clear(); }
         res
+    }
+
+    /// 把結果寫進紀錄。只寫錯誤代碼，因為錯誤訊息裡可能有台詞。
+    fn noted<T>(&self, event: &str, id: &str, more: &[(&str, String)], job: impl FnOnce() -> Result<T>) -> Result<T> {
+        let from = Instant::now();
+        let result = job().map_err(|e| Fail { logged: true, ..e });
+        let mut fields = vec![("project", short_hash(id))];
+        fields.extend_from_slice(more);
+        fields.extend([("result", result.as_ref().map_or_else(reason, |_| "ok".into())), ("ms", from.elapsed().as_millis().to_string())]);
+        self.log.write(event, &fields);
+        result
+    }
+
+    /// 畫面送來的指令名稱和錯誤
+    fn note_events(&self, events: &Value) {
+        for e in events.as_array().into_iter().flatten().take(500) {
+            let text = |key: &str| e.get(key).and_then(Value::as_str).unwrap_or("");
+            let times = e.get("times").and_then(Value::as_u64).unwrap_or(1).to_string();
+            match text("type") {
+                "command" if is_id(text("name"), 40) => self.log.write("command", &[("name", text("name").into()), ("times", times)]),
+                "error" => self.log.write("ui-error", &[("times", times), ("message", self.log.clean(text("message"))), ("at", self.log.clean(text("stack")))]),
+                _ => {}
+            }
+        }
     }
 
     fn guard(&self, req: &Request, writes: bool) -> Result<Response> {
@@ -119,11 +152,21 @@ impl Api {
             ("GET", ["api", "status"]) => ok(json!({
                 "projectsDir": self.projects.to_string_lossy(), "found": self.projects.exists(), "gameRunning": (self.game_running)(),
             })),
+            ("GET", ["api", "about"]) => ok(self.about.clone()),
+            ("GET", ["api", "log"]) => ok(json!({ "text": self.log.read() })),
+            ("POST", ["api", "log"]) => { self.note_events(body(req, 1_000_000)?.get("events").unwrap_or(&Value::Null)); ok(json!({})) }
+            ("DELETE", ["api", "log"]) => { self.log.clear()?; ok(json!({})) }
+            ("POST", ["api", "log", "open"]) => { fs::create_dir_all(&self.log.dir)?; (self.open_folder)(&self.log.dir); ok(json!({})) }
             ("GET", ["api", "projects"]) => ok(self.list()),
-            ("GET", ["api", "projects", id]) => { let p = self.load(id)?; ok(json!({ "project": p.data, "hash": p.hash })) }
+            ("GET", ["api", "projects", id]) => {
+                let p = self.noted("open", id, &[], || self.load(id))?;
+                ok(json!({ "project": p.data, "hash": p.hash }))
+            }
             ("PUT", ["api", "projects", id]) => {
                 let b = body(req, 5_000_000)?;
-                self.store(id, b.get("project").unwrap_or(&Value::Null), &b, b.get("auto") == Some(&Value::Bool(true)))
+                let auto = b.get("auto") == Some(&Value::Bool(true));
+                let how = if auto { "auto" } else if b.get("force") == Some(&Value::Bool(true)) { "forced" } else { "manual" };
+                self.noted("save", id, &[("how", how.into())], || self.store(id, b.get("project").unwrap_or(&Value::Null), &b, auto))
             }
             ("GET", ["api", "projects", id, "thumb"]) => send_file(req, &self.thumb(id)?),
             ("POST", ["api", "projects", id, "portrait"]) => {
@@ -143,7 +186,7 @@ impl Api {
                 let Ok(bytes) = fs::read(self.backups.join(id).join(name)) else { return fail(404, "not-found", "找不到備份") };
                 let b = body(req, 5_000_000)?;
                 match json::parse(&String::from_utf8_lossy(&bytes)) {
-                    Ok(project) => self.store(id, &project, &b, false),
+                    Ok(project) => self.noted("restore", id, &[], || self.store(id, &project, &b, false)),
                     Err(_) => fail(500, "server", "這份備份不是有效的 JSON"),
                 }
             }
@@ -264,6 +307,20 @@ impl Api {
         let thumbs = self.projects.join("..").join("thumbs");
         [thumbs.join(format!("edit-{id}-at-{at}.jpg")), self.dir_of(id)?.join("workshop-preview.jpg"), thumbs.join(format!("editor-test-{id}.jpg"))]
             .into_iter().find(|f| f.exists()).map_or_else(|| fail(404, "no-thumb", "沒有縮圖"), Ok)
+    }
+}
+
+fn reason(e: &Fail) -> String { e.os.map_or_else(|| e.code.clone(), |n| format!("{}/{n}", e.code)) }
+
+/// 哪一種請求，不含專案編號和檔名
+fn route_name(path: &str) -> String {
+    let parts: Vec<&str> = path.split(['?', '#']).next().unwrap_or("").split('/').filter(|s| !s.is_empty()).collect();
+    match parts.as_slice() {
+        ["api", "projects", _, rest, ..] => format!("projects/{}", if matches!(*rest, "thumb" | "portrait" | "backups") { rest } else { "?" }),
+        ["api", "projects", ..] => "projects".into(),
+        ["api", "log", ..] => "log".into(),
+        ["media", ..] => "media".into(),
+        _ => "other".into(),
     }
 }
 
@@ -396,10 +453,10 @@ fn json_names(dir: &Path) -> Vec<String> {
 
 fn hash_of(text: &str) -> String { Sha256::digest(text).iter().map(|b| format!("{b:02x}")).collect() }
 
-fn now_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) }
+pub(crate) fn now_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64) }
 
 /// 和 `new Date(ms).toISOString().replace(/[:.]/g, '-')` 相同，備份檔名才能和原版一起排序
-fn stamp(ms: u64) -> String {
+pub(crate) fn stamp(ms: u64) -> String {
     let (days, rest) = (ms / 86_400_000, ms % 86_400_000);
     // 格里曆換算（Howard Hinnant 的 civil_from_days）
     let z = days + 719_468;
