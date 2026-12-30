@@ -1,7 +1,7 @@
 [package]
 name = "dnl-shell"
 version = "1.4.0"
-description = "Dub Night Live 編輯器"
+description = "Dub Night Live Editor"
 edition = "2021"
 publish = false
 

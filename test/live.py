@@ -11,7 +11,7 @@ import win
 from shell import Page, btn, check_free, family, free
 from win import App, until
 
-ROOT, OLD, NAME = Path(__file__).resolve().parent.parent, '1.3.9', 'Dub Night Live 編輯器'
+ROOT, OLD, NAME = Path(__file__).resolve().parent.parent, '1.3.9', 'Dub Night Live Editor'
 package = json.loads((ROOT / 'package.json').read_text('utf8')); NEW = package['version']
 built, T = ROOT / '.test/live' / f'{OLD}.exe', ROOT / '.e2e/正式更新'
 REPO = os.environ.get('DNL_LIVE_REPO'); BASE = f"https://github.com/{REPO or 'rytlebsk/dub-night-live-editor'}/releases"
@@ -66,7 +66,7 @@ try:
         if page and released.exists(): ok('和本機準備發布的 exe 完全相同', sha(exe) == sha(released), sha(exe))
         if page: ok('和 Release 上的 exe 完全相同', sha(exe) == hashlib.sha256(urllib.request.urlopen(f'{BASE}/download/v{NEW}/{FILE}', timeout=120).read()).hexdigest())
         ok('專案和備份都沒變', len(before) > 1 and kept() == before, f'{len(before)} 個檔案')
-        if page: ok('舊版留在旁邊', sha(T / f'{NAME}（舊版 {OLD}）.exe') == sha(built)); page.shot(T / '更新後.png')
+        if page: ok('舊版留在旁邊', sha(T / f'{NAME} (old {OLD}).exe') == sha(built)); page.shot(T / '更新後.png')
 finally:
     for h, *_ in win.visible(): win.close(h)
     if not until(lambda: not mine(), 15):

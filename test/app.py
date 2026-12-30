@@ -9,7 +9,7 @@ from win import App, until
 
 ROOT = Path(__file__).resolve().parent.parent
 check_free()
-exe = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / 'src-tauri/target/release/Dub Night Live 編輯器.exe').resolve()
+exe = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / 'src-tauri/target/release/Dub Night Live Editor.exe').resolve()
 T = ROOT / '.e2e'
 shutil.rmtree(T, ignore_errors=True)
 ID = 'demo0001-0000-4000-8000-000000000001'

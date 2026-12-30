@@ -116,11 +116,11 @@ test('更新說明：每個檔案的版本都要對，太長或太大就停下',
     await assert.rejects(readNotes(dir, '1.5.0'), /找不到/);
     put('更新內容.txt', '\uFEFF1.5.0\r\n- 多語言\r\n- 修正\r\n'); put('更新內容.en.txt', '1.5.0\n- Languages\n'); put('說明.txt', 'x');
     const texts = await readNotes(dir, '1.5.0');
-    assert.deepEqual(JSON.parse(latest('1.5.0', texts)), { version: '1.5.0', notes: '- 多語言\n- 修正', notesByLanguage: { 'zh-TW': '- 多語言\n- 修正', en: '- Languages' } });
+    assert.deepEqual(JSON.parse(latest('1.5.0', texts)), { version: '1.5.0', notes: 'Now in English / 日本語対応 / 한국어 지원 / 支持简体中文\n- 多語言\n- 修正', notesByLanguage: { 'zh-TW': '- 多語言\n- 修正', en: '- Languages' } });
     put('更新內容.ja.txt', '1.4.0\n- 古い'); await assert.rejects(readNotes(dir, '1.5.0'), /更新內容\.ja\.txt 的第一行是 1\.4\.0/);
   } finally { fs.rmSync(dir, { recursive: true }); }
   assert.throws(() => latest('1.5.0', { 'zh-TW': '長'.repeat(4001) }), /zh-TW 的更新說明超過 4000 字/);
-  const full = Object.fromEntries(['zh-TW', 'ja', 'ko', 'zh-CN', 'ru'].map((c) => [c, '長'.repeat(4000)])); // 5 × 12 KB
+  const full = Object.fromEntries(['zh-TW', 'ja', 'ko', 'zh-CN', 'ru'].map((c) => [c, '長'.repeat(3900)])); // 5 × 12 KB
   assert.throws(() => latest('1.5.0', full), /超過 48 KB/);
-  assert.ok(Buffer.byteLength(latest('1.5.0', { 'zh-TW': '長'.repeat(4000), en: 'x'.repeat(4000) })) < 48 * 1024);
+  assert.ok(Buffer.byteLength(latest('1.5.0', { 'zh-TW': '長'.repeat(3900), en: 'x'.repeat(4000) })) < 48 * 1024);
 });

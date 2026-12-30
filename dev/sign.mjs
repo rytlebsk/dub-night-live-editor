@@ -23,7 +23,7 @@ const text = Buffer.from(await fs.readFile(sig, 'utf8'), 'base64').toString('utf
 if (!verify(text)) { await fs.rm(sig, { force: true }); stop('簽章和編輯器裡的公鑰不符，可能用錯了私鑰。簽章已經刪掉。'); }
 await fs.writeFile(sig, text);
 await fs.writeFile(path.join(dist, 'latest.json'), info);
-console.log(`\n簽好了，也確認過編輯器認得這個簽章。發布時一起上傳：\n  ${name}-${version}-win-x64.zip\n  ${path.basename(exe)}\n  ${path.basename(sig)}\n  latest.json`);
+console.log(`\n簽好了，也確認過編輯器認得這個簽章。發布時一起上傳：\n  ${name}-${version}-win-x64.zip\n  ${path.basename(exe)}\n  ${path.basename(sig)}\n  latest.json\n\n更新說明有這些語言：${Object.keys(JSON.parse(info).notesByLanguage).join('、')}`);
 
 // 和編輯器做一樣的檢查：檔案的簽章，以及包含版本的說明
 function verify(minisig) {

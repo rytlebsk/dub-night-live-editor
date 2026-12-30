@@ -10,9 +10,9 @@ from shell import Page, btn, check_free, family, free
 from win import App, until
 
 ROOT = Path(__file__).resolve().parent.parent
-PORT, OLD, NEW, BAD = 5391, '1.4.0', '1.4.1', '1.4.2'
+PORT, OLD, NEW, BAD = 5391, '1.5.0', '1.5.1', '1.5.2'
 CACHE, T = ROOT / '.test/update', ROOT / '.e2e/更新 測試'
-NAME, ID = 'Dub Night Live 編輯器', 'demo0001-0000-4000-8000-000000000001'
+NAME, FIRST_NAME, ID = 'Dub Night Live Editor', 'Dub Night Live 編輯器', 'demo0001-0000-4000-8000-000000000001'
 SYSTEM = Path(os.environ['WINDIR']) / 'System32'
 bad = 0
 def ok(name, cond, note=''):
@@ -33,11 +33,11 @@ if not pub.exists():
     made = Path(os.environ['TEMP']) / f'dnl-test-{os.getpid()}'
     shutil.copy(made / 'test.key', key); shutil.rmtree(made)
 
-def build(version, root=ROOT, out=None):
+def build(version, root=ROOT, name=NAME, out=None):
     env = {**os.environ, 'DNL_VERSION': version, 'DNL_UPDATE_BASE': f'http://127.0.0.1:{PORT}/releases', 'DNL_UPDATE_KEY': pub.read_text().strip(), 'CARGO_TARGET_DIR': str(ROOT / 'src-tauri/target/update-test')}
     run = subprocess.run(['node', 'dev/build.mjs'], cwd=root, env=env, capture_output=True, text=True, encoding='utf8', errors='replace')
     if run.returncode: sys.exit(run.stdout[-2000:] + run.stderr[-3000:])
-    shutil.copy(ROOT / 'src-tauri/target/update-test/release' / f'{NAME}.exe', out or CACHE / f'{version}.exe')
+    shutil.copy(ROOT / 'src-tauri/target/update-test/release' / f'{name}.exe', out or CACHE / f'{version}.exe')
 # 公開過的 1.4.0，用當時的原始碼編譯，只換掉來源和公鑰。確認已經裝好的人更新得到新版
 FIRST, first_exe = '9a4d3ca', CACHE / '1.4.0 公開版.exe'
 def build_first():
@@ -46,7 +46,7 @@ def build_first():
         source.mkdir(); packed = subprocess.run(['git', 'archive', FIRST], cwd=ROOT, check=True, capture_output=True).stdout
         with tarfile.open(fileobj=io.BytesIO(packed)) as t: t.extractall(source, filter='data')
         _winapi.CreateJunction(str(ROOT / 'node_modules'), str(source / 'node_modules'))
-    build('1.4.0', source, first_exe)
+    build('1.4.0', source, FIRST_NAME, first_exe)
 if '--no-build' not in sys.argv: build_first(); build(OLD); build(NEW)
 # 一直不說「開好了」的新版
 hang = CACHE / 'hang.exe'; (CACHE / 'hang.rs').write_text('fn main() { std::thread::sleep(std::time::Duration::from_secs(600)); }')
@@ -83,8 +83,8 @@ def publish(version, exe, signature=None, notes={'zh-TW': '- 測試更新', 'en'
 
 class Place:
     """一個乾淨的資料夾，放舊版、專案、備份和紀錄"""
-    def __init__(self, name, exe=None):
-        self.dir = T / name; self.exe = self.dir / f'{NAME}.exe'; self.old = self.dir / f'{NAME}（舊版 {OLD}）.exe'
+    def __init__(self, name, exe=None, file=NAME):
+        self.dir = T / name; self.exe = self.dir / f'{file}.exe'; self.old = self.dir / f'{file} (old {OLD}).exe'
         shutil.copytree(ROOT / 'test/demo', self.dir / 'editor-projects' / ID); shutil.copy(exe or old_exe, self.exe)
         self.file = self.dir / 'editor-projects' / ID / 'project.json'
         self.port = free()
@@ -150,16 +150,30 @@ try:
     ok('舊的備份都沒變', kept.items() <= place.backups().items())
     ok('只剩新版在執行', until(lambda: len([p for p in place.running()]) == 1, 5)); ok('關得掉', place.close())
     place.start(); page = place.page(); ok('下次開啟時刪掉舊版', until(lambda: place.exes() == [place.exe.name], 10), place.exes()); ok('已經是最新版就不再問', not until(lambda: page.js("document.getElementById('dialog').open"), 1.5)); place.close()
-    log = place.log(); steps = ['update-check how=auto result=found/1.4.1', 'update-download version=1.4.1 result=ok', 'update-install version=1.4.1 result=ok', 'exit why=update', 'update-swap version=1.4.1 result=ok', 'start version=1.4.1', 'update-done version=1.4.1 result=ok']
+    log = place.log(); steps = [f'update-check how=auto result=found/{NEW}', f'update-download version={NEW} result=ok', f'update-install version={NEW} result=ok', 'exit why=update', f'update-swap version={NEW} result=ok', f'start version={NEW}', f'update-done version={NEW} result=ok']
     at = [log.find(s) for s in steps]; ok('紀錄依序寫下過程', -1 not in at and at == sorted(at), at)
     ok('紀錄沒有專案內容和使用者名稱', not [w for w in (os.environ['USERNAME'], os.environ['COMPUTERNAME'], '更新前', '測試專案', str(T)) if w.lower() in log.lower()])
 
-    # 公開過的 1.4.0 → 新版，說明有很多語言、接近大小上限
+    # 已經裝好的人：公開過的 1.4.0（中文檔名）→ 1.5.0 → 下一版，檔名一直不變。說明有很多語言、接近大小上限
     many = {'zh-TW': '- 給舊版看的說明', **{c: 'x' * 3900 for c in ('en', 'ja', 'ko', 'zh-CN', 'de', 'ru', 'es', 'fr', 'it', 'pt', 'pl')}}
-    publish(NEW, new_exe, notes=many); size = len(files['latest/download/latest.json']); place = Place('公開過的 1.4.0', first_exe); place.start(); page = place.page()
-    ok('公開過的 1.4.0 讀得懂多語言的 latest.json', size > 40000 and ask(page, NEW) and page.js("document.querySelector('#dialog .notes').textContent") == '- 給舊版看的說明', f'{size} 位元組'); update_now(page)
-    ok('公開過的 1.4.0 更新到新版', version_of(place, NEW) and sha(place.exe) == sha(new_exe) and sha(place.old) == sha(first_exe), place.exes()); place.close()
-    place.start(); place.page(); ok('1.4.0 留下的舊版由新版收拾', until(lambda: place.exes() == [place.exe.name], 10), place.exes()); place.close()
+    publish(OLD, old_exe, notes=many); size = len(files['latest/download/latest.json']); place = Place('公開過的 1.4.0', first_exe, FIRST_NAME); first_old = place.dir / f'{FIRST_NAME}（舊版 1.4.0）.exe'; mine = {place.exe.name}
+    # 看起來很像、但不是更新程式留下的檔案，都不能動
+    others = [place.dir / n for n in (f'{FIRST_NAME}（舊版）.exe', f'{NAME} (old 1.4.0).exe', f'{FIRST_NAME} (old 1.4.0) 備用.exe')]
+    for f in others: f.write_text('x')
+    exes = lambda: {n for n in place.exes()} - {f.name for f in others}
+    place.start(); page = place.page()
+    ok('1.4.0 讀得懂多語言的 latest.json', size > 40000 and ask(page, OLD) and '- 給舊版看的說明' in page.js("document.querySelector('#dialog .notes').textContent"), f'{size} 位元組')
+    page.click(btn('稍後')); page.click("document.querySelector('.card')"); page.until("document.querySelectorAll('.row').length>0"); page.click("document.querySelector('.row input')"); page.cmd('Input.insertText', text='一'); page.key('s', 'KeyS', 83, ctrl=True); page.until("document.getElementById('save-state').textContent==='已存檔'")
+    kept = place.backups(); page.click("document.getElementById('settings')"); page.click(btn('現在檢查更新')); page.click(btn('查看新版')); ask(page, OLD); update_now(page)
+    ok('1.4.0 更新到 1.5.0，保留中文檔名', version_of(place, OLD) and sha(place.exe) == sha(old_exe) and sha(first_old) == sha(first_exe) and exes() == mine | {first_old.name}, place.exes()); ok('備份還在（1.4.0）', len(kept) == 1 and place.backups() == kept); place.close()
+    for t in ('下載中的新版', '複製中的舊版'): (place.dir / f'{FIRST_NAME}（{t}）.tmp').write_text('x')
+    place.start(); place.page(); ok('1.5.0 收拾 1.4.0 留下的檔案', until(lambda: exes() == mine, 10), place.exes()); place.close()
+    publish(NEW, new_exe); (place.dir / 'update.json').unlink(missing_ok=True); place.start(); page = place.page(); ask(page, NEW); update_now(page)
+    ok('中文檔名的 1.5.0 更新到下一版', version_of(place, NEW) and sha(place.exe) == sha(new_exe) and sha(place.old) == sha(old_exe) and exes() == mine | {place.old.name}, place.exes()); place.close()
+    place.start(); place.page(); ok('下一版收拾 1.5.0 留下的檔案', until(lambda: exes() == mine, 10), place.exes()); ok('備份都還在，別的檔案沒動', place.backups() == kept and all(f.read_text() == 'x' for f in others)); place.close()
+    # 1.4.0 換成開不起來的新版 → 換回 1.4.0
+    publish(OLD, SYSTEM / 'PING.EXE'); place = Place('1.4.0 換回舊版', first_exe, FIRST_NAME); place.start(); page = place.page(); ask(page, OLD); update_now(page); time.sleep(2)
+    page = version_of(place, '1.4.0'); ok('1.4.0 更新失敗時換回 1.4.0', page and page.until(f"{dialog}.includes('新版 {OLD} 沒有順利開啟')", 5) and sha(place.exe) == sha(first_exe) and place.exes() == [place.exe.name], place.exes()); place.close()
 
     # 新版一開就結束 → 換回舊版
     publish(BAD, SYSTEM / 'PING.EXE'); place = Place('新版 馬上結束'); place.start(); page = place.page(); ask(page, BAD); update_now(page); time.sleep(2)

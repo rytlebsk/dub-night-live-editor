@@ -5,7 +5,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const NAME = 'Dub Night Live 編輯器', root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const NAME = 'Dub Night Live Editor', root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { name, version } = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
 const dist = path.join(root, 'dist'), folder = `${name}-${version}`, out = path.join(dist, folder), zip = path.join(dist, `${folder}-win-x64.zip`);
 const exe = path.join(root, 'src-tauri/target/release', `${NAME}.exe`), bytes = await fs.readFile(exe), user = os.userInfo().username.toLowerCase();

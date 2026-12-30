@@ -38,8 +38,8 @@ impl Files {
         let stem = old_name(&name).map_or(name.clone(), |(stem, _)| stem.to_owned());
         let at = |name: String| running.with_file_name(name);
         Self {
-            exe: at(format!("{stem}.exe")), old: if stem == name { at(format!("{stem}（舊版 {current}）.exe")) } else { running.to_owned() },
-            new: at(format!("{stem}（下載中的新版）.tmp")), copying: at(format!("{stem}（複製中的舊版）.tmp")), stem,
+            exe: at(format!("{stem}.exe")), old: if stem == name { at(format!("{stem} (old {current}).exe")) } else { running.to_owned() },
+            new: at(format!("{stem} (downloading).tmp")), copying: at(format!("{stem} (copying).tmp")), stem,
         }
     }
     /// 先複製到暫存檔再改名，舊版的檔名出現時一定是完整的
@@ -49,7 +49,10 @@ impl Files {
         File::options().write(true).open(&self.copying)?.sync_all()?;
         fs::rename(&self.copying, &self.old)
     }
-    pub fn drop_temp(&self) { for f in [&self.new, &self.copying] { let _ = fs::remove_file(f); } }
+    pub fn drop_temp(&self) {
+        for f in [&self.new, &self.copying] { let _ = fs::remove_file(f); }
+        for old in ["（下載中的新版）", "（複製中的舊版）"] { let _ = fs::remove_file(self.exe.with_file_name(format!("{}{old}.tmp", self.stem))); } // 1.4.0 的檔名
+    }
     /// 正常開啟、畫面也好了之後，收拾上次更新留下的檔案。正在用舊版時不刪舊版。
     pub fn tidy(&self, running: &Path) {
         self.drop_temp();
@@ -60,11 +63,12 @@ impl Files {
         }
     }
 }
-/// `編輯器（舊版 1.4.0）` → (`編輯器`, `1.4.0`)
+/// `Editor (old 1.5.0)` → (`Editor`, `1.5.0`)。1.4.0 留下的是 `編輯器（舊版 1.4.0）`，也要認得
 fn old_name(name: &str) -> Option<(&str, &str)> {
-    let (stem, rest) = name.rsplit_once("（舊版 ")?;
-    let v = rest.strip_suffix('）')?;
-    version(v).map(|_| (stem, v))
+    [(" (old ", ")"), ("（舊版 ", "）")].into_iter().find_map(|(open, close)| {
+        let (stem, v) = name.strip_suffix(close)?.rsplit_once(open)?;
+        version(v).map(|_| (stem, v))
+    })
 }
 
 #[derive(Default)]

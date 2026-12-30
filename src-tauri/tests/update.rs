@@ -237,19 +237,22 @@ fn 只到允許的網域_轉址也一樣() {
 #[test]
 fn 舊版的檔名看得懂_直接開舊版時也能更新_收拾只碰自己的檔案() {
     let s = setup();
-    let f = Files::of(&s.exe, "1.4.0");
-    assert_eq!(f.old.file_name().unwrap(), "Dub Night Live 編輯器（舊版 1.4.0）.exe");
+    let f = Files::of(&s.exe, "1.5.0");
+    assert_eq!(f.old.file_name().unwrap(), "Dub Night Live 編輯器 (old 1.5.0).exe");
     f.keep_old(&s.exe).unwrap();
     assert_eq!(fs::read(&f.old).unwrap(), b"MZ old");
-    let from_old = Files::of(&f.old, "1.4.0");
+    let from_old = Files::of(&f.old, "1.5.0");
     assert_eq!((&from_old.exe, &from_old.old), (&s.exe, &f.old));
     from_old.keep_old(&f.old).unwrap();
     from_old.tidy(&f.old);
     assert!(f.old.exists(), "正在用的舊版不能刪");
-    let keep = ["別的編輯器（舊版 1.4.0）.exe", "Dub Night Live 編輯器（舊版）.exe", "Dub Night Live 編輯器（舊版 1.4.0）.txt", "Dub Night Live 編輯器 - 複製.exe"];
+    // 只有完全符合更新程式寫法的才刪，看起來很像的都留著
+    let keep = ["別的編輯器（舊版 1.4.0）.exe", "別的編輯器 (old 1.4.0).exe", "Dub Night Live 編輯器（舊版）.exe", "Dub Night Live 編輯器 (old).exe", "Dub Night Live 編輯器 (old 1.4).exe", "Dub Night Live 編輯器 (old 1.4.0）.exe",
+        "Dub Night Live 編輯器（舊版 1.4.0）.txt", "Dub Night Live 編輯器 (old 1.4.0).txt", "Dub Night Live 編輯器 (old 1.4.0) - 複製.exe", "Dub Night Live 編輯器 - 複製.exe", "Dub Night Live 編輯器（我的）.tmp"];
     for name in keep { fs::write(s.root.join(name), "x").unwrap(); }
     fs::write(&f.new, "x").unwrap();
-    fs::write(s.root.join("Dub Night Live 編輯器（舊版 1.3.9）.exe"), "x").unwrap();
+    // 1.4.0 留下的檔名也要收拾
+    for name in ["（舊版 1.4.0）.exe", "（舊版 1.3.9）.exe", " (old 1.4.9).exe", "（下載中的新版）.tmp", "（複製中的舊版）.tmp", " (copying).tmp"] { fs::write(s.root.join(format!("Dub Night Live 編輯器{name}")), "x").unwrap(); }
     f.tidy(&s.exe);
     let mut left: Vec<String> = keep.iter().map(|n| n.to_string()).chain(["Dub Night Live 編輯器.exe".into()]).collect();
     left.sort();
