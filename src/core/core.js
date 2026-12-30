@@ -568,11 +568,16 @@ export function translationRows(groups, byId = {}, together = new Set()) {
   });
 }
 
-// 填這幾句的譯文，空白就是刪掉
-export function setTranslation(p, code, ids, text) {
-  const value = text.slice(0, LIMITS.translation);
+// 這一格最多能填幾個字。舊版匯入的譯文可能已經超過上限，可以慢慢縮短，但不能再加長。
+export const translationRoom = (text = '') => Math.max(LIMITS.translation, text.length);
+
+// 填這幾句的譯文，空白就是刪掉。restore 用在復原：之前的內容再長也照樣放回去。
+export function setTranslation(p, code, ids, text, restore = false) {
   p.translations ??= {};
   const byId = p.translations[code] ??= {};
+  const old = ids.map((id) => byId[id]?.text ?? '').reduce((a, b) => (b.length > a.length ? b : a), '');
+  if (!restore && old.length > LIMITS.translation && text.length > old.length) return;
+  const value = restore ? text : text.slice(0, translationRoom(old));
   for (const l of p.lines) {
     if (!ids.includes(l.id)) continue;
     if (value.trim()) byId[l.id] = { text: value, src: l.text }; else delete byId[l.id];

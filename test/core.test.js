@@ -231,11 +231,18 @@ const song = () => {
 const translated = () => { const p = project([line('a1', 0, 1000, 'a', '一起唱'), line('b1', 10, 1010, 'b', '一起唱'), line('a2', 2000, 3000, 'a', '再見')]); p.language = 'zh-TW'; return p; };
 const rowsOf = (p, code, keep) => core.translationRows(core.lineGroups(p), p.translations?.[code], keep).map((r) => r.map((l) => l.id).join('+'));
 
-test('翻譯：填一列套用整組，記下當時的原文；空白就刪掉；超過 500 字截掉', () => {
+test('翻譯：填一列套用整組，記下當時的原文；空白就刪掉；最多 500 字', () => {
   const p = translated(); core.addLanguage(p, 'ja');
   core.setTranslation(p, 'ja', ['a1', 'b1'], '歌おう '); assert.deepEqual(p.translations.ja, { a1: { text: '歌おう ', src: '一起唱' }, b1: { text: '歌おう ', src: '一起唱' } });
   core.setTranslation(p, 'ja', ['a1', 'b1'], ' \n'); assert.deepEqual(p.translations, { ja: {} });
   core.setTranslation(p, 'ja', ['a2'], 'あ'.repeat(501)); assert.equal(p.translations.ja.a2.text.length, 500);
+});
+test('翻譯：原本就超過 500 字的不會被截掉，可以縮短，不能加長', () => {
+  const p = translated(), set = (n, ids = ['a1', 'b1']) => { core.setTranslation(p, 'en', ids, 'x'.repeat(n)); return ids.map((id) => p.translations.en[id].text.length); };
+  p.translations = { en: { a1: { text: 'x'.repeat(600), src: '一起唱' }, b1: { text: 'x'.repeat(600), src: '一起唱' } } };
+  assert.deepEqual([set(599), set(620), set(510), set(511), set(500), set(501)], [[599, 599], [599, 599], [510, 510], [510, 510], [500, 500], [500, 500]]);
+  p.translations.en.a1.text = 'x'.repeat(600); assert.deepEqual(set(599), [599, 599]); // 同一列的各句一起縮短，不會變成不一樣
+  core.setTranslation(p, 'en', ['a1'], 'x'.repeat(600), true); assert.equal(p.translations.en.a1.text.length, 600); // 復原
 });
 test('翻譯：語言的新增和移除', () => {
   const p = translated(), before = structuredClone(p);
