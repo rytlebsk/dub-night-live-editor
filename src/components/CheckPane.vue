@@ -20,5 +20,6 @@ function go(f: Finding) {
     <b>{{ f.level === 'fail' ? t('check.fail') : t('check.warn') }}</b><span>{{ f.text }}</span>
     <button @click="go(f)">{{ f.ids ? t('check.select') : t('check.go') }}</button>
   </div>
-  <p class="dim" style="margin-top: 12px">{{ blocked ? t('check.blocked') : t('check.clear') }} {{ t('check.note') }}</p>
+  <p class="dim" style="margin-top: 12px">{{ blocked ? t('check.blocked') : t('check.clear') }}</p>
+  <p class="dim" style="margin-top: 4px">{{ t('check.note') }}</p>
 </template>
