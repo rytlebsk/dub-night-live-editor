@@ -120,6 +120,8 @@ npm run release       # 再壓成 dist 裡的 zip
 npm test              # 規則和後端的測試
 npm run test:ui       # 用 headless Edge 操作畫面，分成 4 份同時跑
 npm run test:app      # 實際操作 exe，需要 Python 的 websockets、psutil，以及 ffmpeg
+npm run test:update   # 用拋棄式的測試金鑰走一遍自動更新
+npm run test:live     # 發布後，用版本號 1.3.9 的 exe 真的從 GitHub 更新一次
 ```
 
 `test:ui` 和 `test:app` 不要同時跑。後者會開一個假的遊戲程序，前者的自動存檔測試會因此被跳過。
