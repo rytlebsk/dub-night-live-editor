@@ -184,7 +184,7 @@ try:
     publish(NEW, new_exe); place = Place('換檔前 又有修改'); first = place.start(); page = place.page(); ask(page, NEW)
     page.js("window.asked=0;window.realChanged=window.__dnlChanged;window.__dnlChanged=()=>{asked++;return true}"); update_now(page)
     ok('換檔前又有修改：說明原因', page.until(f"{dialog}.includes('更新前專案又有修改')", 20) and page.js('asked') == 1, page.js(dialog))
-    ok('換檔前又有修改：留在舊版，只剩一個程式', first.poll() is None and until(lambda: len(place.running()) == 1, 5) and place.exes() == [place.exe.name] and sha(place.exe) == sha(old_exe), place.exes())
+    ok('換檔前又有修改：留在舊版，只剩一個程式', first.wait(0) is None and until(lambda: len(place.running()) == 1, 5) and place.exes() == [place.exe.name] and sha(place.exe) == sha(old_exe), place.exes())
     ok('換檔前又有修改：紀錄寫下原因', 'update-abort result=unsaved' in place.log() and 'exit why=update' not in place.log())
     page.js("window.__dnlChanged=window.realChanged"); page.click(btn('關閉')); page.click("document.getElementById('settings')"); page.click(btn('現在檢查更新')); page.click(btn('查看新版')); ask(page, NEW); update_now(page)
     ok('換檔前又有修改：再更新一次就好', version_of(place, NEW) and sha(place.exe) == sha(new_exe)); place.close()

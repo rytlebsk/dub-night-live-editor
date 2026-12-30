@@ -1,6 +1,6 @@
 """實際開 release exe 走一遍：python test/app.py [exe]。需要 Python 的 websockets、psutil，以及 node、ffmpeg。
 只用 test/demo 的複製品；所有暫存放在 .e2e。"""
-import hashlib, json, os, shutil, subprocess, sys, time, urllib.request
+import hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
 import psutil
 import win
@@ -221,7 +221,11 @@ try:
         port = free(); app = start(port); page = Page(port); page.until("document.querySelectorAll('.card').length===2"); steady.append(win.rect(app.main()))
         if i < 2: win.close(app.main()); app.wait(12)
     ok('重複開關後大小不變', len(set(steady)) == 1, steady); pids = {p.pid for p in family(app.pid)}
-    page.js("location.hash='big-video'"); time.sleep(1)
+    page.js("AudioContext.prototype.decodeAudioData=()=>{throw new RangeError('My Secret Show')}")
+    page.click("[...document.querySelectorAll('.card')].find(c=>c.textContent.includes('大影片'))"); page.until("document.getElementById('toasts').textContent.includes('聲音載入失敗')", 20)
+    page.js("window.__dnlDirty()"); text = lambda: (logs / 'editor.log').read_text('utf8'); until(lambda: 'ui-error' in text(), 5)
+    ok('錯誤寫進紀錄：種類和程式位置', re.search(r'ui-error times=1 kind=RangeError at=[\w-]+\.js:\d+:\d+( < [\w-]+\.js:\d+:\d+)*\n', text()), [l for l in text().splitlines() if 'ui-error' in l])
+    page.js("location.hash=''"); time.sleep(1); page.js("location.hash='big-video'"); time.sleep(1)
     page.until("document.getElementById('video')?.readyState>=1", 20)
     ok('重開後記得設定', settings(lambda: page.js("document.getElementById('autosave').value")) == '10')
     ok('重開後記得版面', page.js(share) > was + 0.05, page.js(share))
@@ -241,7 +245,7 @@ try:
     version = json.loads((ROOT / 'package.json').read_text('utf8'))['version']
     ok('紀錄有版本、開啟、存檔、指令和關閉', all(w in log for w in (f' start version={version} windows=10.0.', ' open project=', ' save project=', 'result=game-running', 'how=forced result=ok', ' command name=settings', ' exit')))
     p = json.loads(FILE.read_text('utf8'))
-    private = [ID, p['title'], *(c['name'] for c in p['characters']), *(l['text'] for l in p['lines']), '待って', os.environ['USERNAME'], os.environ['COMPUTERNAME'], str(T)]
+    private = [ID, p['title'], *(c['name'] for c in p['characters']), *(l['text'] for l in p['lines']), '待って', 'My Secret Show', os.environ['USERNAME'], os.environ['COMPUTERNAME'], str(T)]
     ok('紀錄沒有專案內容和使用者名稱', not [w for w in private if w and w.lower() in log.lower()])
 
     # 不帶除錯埠：直接開一個專案網址做不到，所以停在清單，持續看有沒有監聽
