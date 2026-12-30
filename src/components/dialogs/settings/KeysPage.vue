@@ -11,7 +11,7 @@ const MOUSE = ['waveform', 'line', 'altLine', 'lane', 'drag', 'noSnap', 'wheel',
 const recording = ref<{ id: CommandId; at: number } | null>(null);
 const held = ref<string[]>([]); // 錄製中按住的 Ctrl、Alt、Shift
 const clash = ref<{ id: CommandId; keys: string[]; taken: { key: string; by: CommandId }[] } | null>(null);
-const note = ref<{ id: CommandId | null; text: string } | null>(null);
+const note = ref<{ id: CommandId | null; text: 'keys.resetDone' | 'keys.unreadable' | 'keys.notAllowed' } | null>(null);
 const prompt = computed(() => (held.value.length ? `${held.value.join('+')}+…` : t('keys.waiting')));
 
 // 說明出現在那一列下面，最下面的列要捲一下才看得到
@@ -36,7 +36,7 @@ function propose(id: CommandId, keys: string[]) {
   if (taken.length) clash.value = { id, keys, taken }; else { clash.value = null; setKeys(id, keys); }
 }
 function takeOver() { const { id, keys } = clash.value!; clash.value = null; setKeys(id, keys); }
-function resetAll() { stop(); clash.value = null; note.value = { id: null, text: t('keys.resetDone') }; resetKeys(); }
+function resetAll() { stop(); clash.value = null; note.value = { id: null, text: 'keys.resetDone' }; resetKeys(); }
 
 // 錄製時先攔下所有按鍵：Esc 才不會關掉視窗，空白鍵和 Enter 也不會按到按鈕
 function onKey(e: KeyboardEvent) {
@@ -48,8 +48,8 @@ function onKey(e: KeyboardEvent) {
   const combo = recorded(e);
   if (combo === 'modifier') return; // 等後面的鍵
   if (combo === 'Escape' || e.key === 'Escape') return cancel();
-  if (!combo) { note.value = { id: now.id, text: t('keys.unreadable') }; return; }
-  if (!isCombo(combo)) { note.value = { id: now.id, text: t('keys.notAllowed') }; return; }
+  if (!combo) { note.value = { id: now.id, text: 'keys.unreadable' }; return; }
+  if (!isCombo(combo)) { note.value = { id: now.id, text: 'keys.notAllowed' }; return; }
   const keys = [...keysOf(now.id)];
   keys[now.at] = combo;
   propose(now.id, [...new Set(keys)]);
@@ -77,7 +77,7 @@ onBeforeUnmount(() => {
     <p>{{ t('keys.intro') }}</p>
     <button type="button" @click="resetAll">{{ t('keys.resetAll') }}</button>
   </div>
-  <p v-if="note && !note.id" role="status">{{ note.text }}</p>
+  <p v-if="note && !note.id" role="status">{{ t(note.text) }}</p>
   <dl class="keys">
     <template v-for="id in commandIds" :key="id">
       <dt>{{ commandName(id) }}</dt>
@@ -95,7 +95,7 @@ onBeforeUnmount(() => {
         <button type="button" class="primary" @click="takeOver">{{ t('keys.takeOver') }}</button>
         <button type="button" @click="clash = null">{{ t('common.cancel') }}</button>
       </dd>
-      <dd v-if="note?.id === id" class="clash" role="alert">{{ note.text }}</dd>
+      <dd v-if="note?.id === id" class="clash" role="alert">{{ t(note.text) }}</dd>
     </template>
   </dl>
   <h3>{{ t('keys.translatingTitle') }}</h3>

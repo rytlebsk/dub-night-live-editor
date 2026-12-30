@@ -1,5 +1,5 @@
 // core.js 的型別。規則本身沿用原版，不在這裡重寫。
-import type zhTW from '../i18n/zh-TW';
+import type { Under } from '../i18n';
 
 export interface FxUnit { tool: string; params: Record<string, number> }
 
@@ -60,9 +60,9 @@ export type CsvResult =
 export const LIMITS: Readonly<Record<'title' | 'description' | 'characterName' | 'lineText' | 'translation' | 'characters' | 'lines' | 'tags'
   | 'customTags' | 'fx' | 'minLineMs' | 'shortLineMs', number>>;
 export const CAST_COLORS: readonly string[];
-export const TAGS: readonly (keyof typeof zhTW.tags)[];
-export type FxTool = keyof typeof zhTW.effects.names;
-export type FxParam = keyof typeof zhTW.effects.params;
+export const TAGS: readonly Under<'tags'>[];
+export type FxTool = Under<'effects.names'>;
+export type FxParam = Under<'effects.params'>;
 export const FX: Readonly<Record<FxTool, readonly FxParam[]>>;
 export const FX_DEFAULTS: Readonly<Record<FxParam, number>>;
 export const EDITABLE: readonly EditableKey[];
@@ -95,7 +95,7 @@ export function linesFromCues(p: Project, cues: readonly Cue[], character: strin
 export function toSrt(p: Project): string;
 export function parseSrt(text: string, characters?: readonly Character[]): Cue[];
 export function cleanTag(raw: string): string | null;
-export const LANGUAGES: readonly (keyof typeof zhTW.languages)[];
+export const LANGUAGES: readonly Under<'languages'>[];
 export function languageName(code: string): string;
 export function sameLanguage(a: string, b: string): boolean;
 export function lineGroups(p: Project): Line[][];

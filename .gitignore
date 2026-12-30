@@ -8,3 +8,4 @@ src-tauri/gen/
 .e2e/
 __pycache__/
 *.tmp
+src/i18n/keys.ts

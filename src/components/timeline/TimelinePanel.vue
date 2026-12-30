@@ -83,7 +83,7 @@ function onWheel(e: WheelEvent) {
       <div id="tl-in" :style="{ width: `${innerWidth}px` }">
         <WaveformCanvas />
         <div v-if="cues.length" class="lane" style="height: 25px">
-          <div class="hd dim">{{ t('timeline.cues') }}</div>
+          <div class="hd dim" :title="t('timeline.cues')"><span>{{ t('timeline.cues') }}</span></div>
           <div v-for="(c, i) in cues" :key="i" class="cue" :title="c.text" :style="c.style">{{ c.text }}</div>
         </div>
         <TimelineLane v-for="lane in lanes" :key="lane.character.id" v-bind="lane" />

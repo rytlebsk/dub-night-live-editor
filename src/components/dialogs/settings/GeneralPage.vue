@@ -1,19 +1,20 @@
 <script setup lang="ts">
-import { ref } from 'vue';
-import type { Release } from '../../../lib/api';
+import { ref, shallowRef } from 'vue';
+import { updateProblem, type Release } from '../../../lib/api';
 import { AUTOSAVE_MINUTES, settings } from '../../../state/settings';
 import { checkNow, openDownloads } from '../../../state/updates';
 import { t } from '../../../i18n';
 
 defineEmits<{ done: [found: Release] }>();
-const status = ref(''), found = ref<Release | null>(null), checking = ref(false), manual = ref(false);
+const status = shallowRef<() => string>(() => ''), found = ref<Release | null>(null), checking = ref(false), manual = ref(false);
 async function check() {
-  checking.value = true; status.value = t('settings.checking'); found.value = null; manual.value = false;
+  checking.value = true; status.value = () => t('settings.checking'); found.value = null; manual.value = false;
   const result = await checkNow();
   checking.value = false;
-  if (typeof result === 'string') { status.value = result; manual.value = true; return; }
+  if ('failed' in result) { status.value = () => updateProblem(result.failed); manual.value = true; return; }
+  const version = result.found?.version;
   found.value = result.found; manual.value = !result.supported;
-  status.value = result.found ? t('settings.found', { version: result.found.version }) : result.supported ? t('settings.upToDate') : t('settings.unsupported');
+  status.value = () => version ? t('settings.found', { version }) : result.supported ? t('settings.upToDate') : t('settings.unsupported');
 }
 </script>
 
@@ -39,6 +40,6 @@ async function check() {
     <button type="button" :disabled="checking" @click="check">{{ t('settings.checkNow') }}</button>
     <button v-if="found" type="button" class="primary" @click="$emit('done', found)">{{ t('settings.viewNew') }}</button>
     <button v-if="manual" type="button" @click="openDownloads">{{ t('settings.openDownloads') }}</button>
-    <span role="status">{{ status }}</span>
+    <span role="status">{{ status() }}</span>
   </div>
 </template>

@@ -1,7 +1,7 @@
 import { ref, watch } from 'vue';
 import UpdateDialog from '../components/dialogs/UpdateDialog.vue';
 import UpdateProgress from '../components/dialogs/UpdateProgress.vue';
-import { api, codeOf, updateProblem, type Release } from '../lib/api';
+import { api, codeOf, type Release } from '../lib/api';
 import { record } from '../lib/log';
 import { hold } from './autosave';
 import { ask, current, openDialog } from './dialogs';
@@ -67,7 +67,7 @@ async function tellFailure(title: string, text: string) {
   if (await ask<true>(title, text, [{ label: t('settings.openDownloads'), value: true }, { label: t('common.close'), value: null, primary: true }])) openDownloads();
 }
 
-export async function checkNow(): Promise<{ supported: boolean; found: Release | null } | string> {
+export async function checkNow(): Promise<{ supported: boolean; found: Release | null } | { failed: string }> {
   record('checkUpdate');
-  try { return await api.checkUpdate(false); } catch (e) { return updateProblem(codeOf(e) ?? ''); }
+  try { return await api.checkUpdate(false); } catch (e) { return { failed: codeOf(e) ?? '' }; }
 }

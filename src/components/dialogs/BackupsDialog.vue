@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Backup } from '../../lib/api';
 import DialogFrame from './DialogFrame.vue';
-import { t } from '../../i18n';
+import { dateTime, t } from '../../i18n';
 
 defineProps<{ list: Backup[] }>();
 defineEmits<{ done: [value: Backup | null] }>();
@@ -14,7 +14,7 @@ defineEmits<{ done: [value: Backup | null] }>();
       <p>{{ t('backups.text') }}</p>
       <div>
         <div v-for="b in list" :key="b.name" class="old">
-          <div>{{ new Date(b.editedAt).toLocaleString('zh-TW') }}<div class="dim">{{ [t('backups.lineCount', { count: b.lines }), t('backups.characterCount', { count: b.characters })].join(t('backups.separator')) }}</div></div>
+          <div>{{ dateTime(b.editedAt) }}<div class="dim">{{ [t('backups.lineCount', { count: b.lines }), t('backups.characterCount', { count: b.characters })].join(t('backups.separator')) }}</div></div>
           <button @click="$emit('done', b)">{{ t('backups.restore') }}</button>
         </div>
       </div>

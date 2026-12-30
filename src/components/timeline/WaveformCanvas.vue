@@ -53,7 +53,7 @@ function drawWave(g: CanvasRenderingContext2D, w: number, pps: number, t0: numbe
 
 <template>
   <div class="lane top" :style="{ height: `${H + 1}px` }">
-    <div class="hd dim">{{ t('timeline.waveform') }}</div>
+    <div class="hd dim" :title="t('timeline.waveform')"><span>{{ t('timeline.waveform') }}</span></div>
     <canvas ref="canvas" :height="H" />
   </div>
 </template>

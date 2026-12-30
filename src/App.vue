@@ -9,8 +9,9 @@ import { dirty, state, view } from './state/editor';
 import { api } from './lib/api';
 import { openProject, showShelf } from './state/session';
 import { startUpdates } from './state/updates';
-import { t } from './i18n';
+import { language, t } from './i18n';
 
+watchEffect(() => { document.documentElement.lang = language.value; }); // 字型、朗讀和外殼的對話框都看這個
 watchEffect(() => {
   document.title = state.project ? `${dirty.value ? '● ' : ''}${state.project.title || t('common.untitledWindow')}` : t('common.windowTitle');
 });

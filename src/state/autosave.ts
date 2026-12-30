@@ -5,7 +5,7 @@ import { dirty, markSaved, snapshot, state } from './editor';
 import { arranging } from './panels';
 import { settings } from './settings';
 import { dragging } from './timeline';
-import { t } from '../i18n';
+import { t, timeOfDay } from '../i18n';
 
 const GAME_CHECK_MS = 5000;
 type Issue = 'game' | 'changed' | 'failed';
@@ -60,11 +60,10 @@ export function startAutosave() {
   return () => clearInterval(timer);
 }
 
-const clock = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
 export const saveStatus = computed(() => {
   if (state.saving) return t('saveStatus.saving');
   if (settings.autosave && auto.issue === 'changed') return t('saveStatus.changedElsewhere');
-  if (!dirty.value) return auto.at ? t('saveStatus.autoSaved', { time: clock.format(auto.at) }) : t('saveStatus.saved');
+  if (!dirty.value) return auto.at ? t('saveStatus.autoSaved', { time: timeOfDay(auto.at) }) : t('saveStatus.saved');
   if (settings.autosave && auto.issue === 'game') return t('saveStatus.gameRunning');
   if (settings.autosave && auto.issue === 'failed') return t('saveStatus.failed', { reason: messageOf(auto.error) });
   return t('saveStatus.unsaved');

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "backend": "node dev/backend.mjs",
-    "build:ui": "vue-tsc --noEmit && vite build",
+    "build:ui": "node dev/i18n.mjs && vue-tsc --noEmit && vite build",
     "build": "node dev/build.mjs",
     "release": "npm run build && node dev/release.mjs",
     "key": "node dev/key.mjs",

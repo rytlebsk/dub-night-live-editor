@@ -2,7 +2,7 @@
 // 畫面是 tauri.conf.json 的 frontendDist，編譯時包進執行檔；外殼不認得裡面的內容。
 #![windows_subsystem = "windows"]
 
-use dnl_core::{api::{Api, Request, WindowAction}, handover::{self, Waiting}, log::{outline, Log}, text::text, update::{Updater, RELEASES}};
+use dnl_core::{api::{Api, Request, WindowAction}, handover::{self, Waiting}, log::{outline, Log}, text, update::{Updater, RELEASES}};
 use std::collections::{HashMap, HashSet};
 use std::path::{absolute, Path, PathBuf};
 use std::ptr::null;
@@ -77,23 +77,32 @@ fn arg(name: &str) -> Option<PathBuf> {
     args.next().map(PathBuf::from)
 }
 
-/// 呼叫畫面上回答是或不是的函式。出錯當成是；兩秒沒回應就是 None。不能在主執行緒呼叫。
-fn ask(window: &WebviewWindow, name: &str) -> Option<bool> {
+/// 在畫面上執行，回傳 JSON 寫法的結果；兩秒沒回應就是 None。不能在主執行緒呼叫。
+fn eval(window: &WebviewWindow, js: String) -> Option<String> {
     let (tx, rx) = mpsc::channel();
-    window.eval_with_callback(format!("(() => {{ try {{ return !!window.{name}?.(); }} catch {{ return true; }} }})()"), move |r| { let _ = tx.send(r); }).ok()?;
-    match rx.recv_timeout(Duration::from_secs(2)).ok()?.as_str() { "false" => Some(false), "true" => Some(true), _ => None }
+    window.eval_with_callback(js, move |r| { let _ = tx.send(r); }).ok()?;
+    rx.recv_timeout(Duration::from_secs(2)).ok()
+}
+/// 呼叫畫面上回答是或不是的函式。出錯當成是。
+fn ask(window: &WebviewWindow, name: &str) -> Option<bool> {
+    let answer = eval(window, format!("(() => {{ try {{ return !!window.{name}?.(); }} catch {{ return true; }} }})()"))?;
+    match answer.as_str() { "false" => Some(false), "true" => Some(true), _ => None }
+}
+/// 畫面現在用的語言
+fn language(window: &WebviewWindow) -> String {
+    eval(window, "document.documentElement.lang".into()).unwrap_or_default().trim_matches('"').to_owned()
 }
 
 /// 問畫面有沒有還沒存的修改，再決定關不關。在背景執行緒跑，畫面卡死也不會連外殼一起卡住。
-fn close(window: WebviewWindow, api: Arc<Api>, title: String) {
+fn close(window: WebviewWindow, api: Arc<Api>) {
     let question = match ask(&window, "__dnlDirty") {
         Some(false) => None,
-        Some(true) => Some(text().unsaved),
-        None => Some(text().frozen),
+        Some(true) => { let t = text::text(&language(&window)); Some((t.unsaved, t.app)) }
+        None => Some((text::system().frozen, text::system().app)),
     };
-    if let Some(question) = question {
+    if let Some((question, title)) = question {
         let owner = window.hwnd().map_or(std::ptr::null_mut(), |h| h.0);
-        let yes = unsafe { MessageBoxW(owner, wide(question).as_ptr(), wide(&title).as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) } == IDYES;
+        let yes = unsafe { MessageBoxW(owner, wide(question).as_ptr(), wide(title).as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) } == IDYES;
         if !yes { return; }
     }
     api.finish_writes(Duration::from_secs(5));
@@ -178,7 +187,6 @@ fn main() {
             });
         })
         .setup(move |app| {
-            let title = app.config().product_name.clone().unwrap_or_else(|| app.package_info().name.clone());
             let projects = match arg("--projects") {
                 Some(dir) => dir,
                 None => PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("dub-night-live").join("editor-projects"),
@@ -220,7 +228,7 @@ fn main() {
             app.manage(api.clone());
 
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol(Url::parse("dnl://localhost/")?))
-                .title(&title)
+                .title(text::system().app)
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(640.0, 480.0)
                 .decorations(false) // 標題列由畫面自己畫；陰影、四邊調整大小和貼齊仍由系統處理
@@ -244,8 +252,8 @@ fn main() {
                     let WindowEvent::CloseRequested { api: request, .. } = event else { return };
                     request.prevent_close();
                     if closing.swap(true, Ordering::SeqCst) { return; } // 已經在問了
-                    let (window, api, title, closing) = (window.clone(), api.clone(), title.clone(), closing.clone());
-                    std::thread::spawn(move || { close(window, api, title); closing.store(false, Ordering::SeqCst); });
+                    let (window, api, closing) = (window.clone(), api.clone(), closing.clone());
+                    std::thread::spawn(move || { close(window, api); closing.store(false, Ordering::SeqCst); });
                 }
             });
             window.show()?;
@@ -256,8 +264,8 @@ fn main() {
     if let Err(e) = result {
         starting.write("start-failed", &[("why", outline(&e))]);
         if handover::Fresh::here().is_some() { std::process::exit(1); } // 舊版會換回來，不用等使用者按確定
-        let why = text().cannot_start.replace("{reason}", &e.to_string());
-        unsafe { MessageBoxW(std::ptr::null_mut(), wide(&why).as_ptr(), wide(text().app).as_ptr(), MB_ICONERROR); }
+        let why = text::system().cannot_start.replace("{reason}", &e.to_string());
+        unsafe { MessageBoxW(std::ptr::null_mut(), wide(&why).as_ptr(), wide(text::system().app).as_ptr(), MB_ICONERROR); }
         std::process::exit(1);
     }
 }
