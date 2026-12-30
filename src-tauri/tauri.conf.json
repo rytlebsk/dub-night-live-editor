@@ -2,7 +2,7 @@
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Dub Night Live 編輯器",
   "mainBinaryName": "Dub Night Live 編輯器",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "identifier": "dev.rytlebsk.dnl-editor",
   "build": { "beforeBuildCommand": "npm run build:ui", "frontendDist": "../dist-ui" },
   "app": { "windows": [], "security": { "csp": null, "capabilities": [] } },
