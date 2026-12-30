@@ -1,6 +1,7 @@
-// 開發用後端：從 test/demo 複製專案到 .test，再用 dev/server.js 開在 5311。絕不碰真實專案。
+// 開發用後端：從 test/demo 複製專案到 .test，再用 dev/server.js 開在 5311（可以用環境變數 DNL_PORT 換）。絕不碰真實專案。
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -8,7 +9,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEMO = 'demo0001-0000-4000-8000-000000000001';
 // DNL_PART 是 n/份數：畫面測試同時開幾份時，各用自己的資料夾和連接埠
 const part = Number((process.env.DNL_PART ?? '0').split('/')[0]), HOME = path.join(ROOT, '.test', ...(part ? [`part-${part}`] : []));
-export const PORT = 5311 + part, PROJECTS = path.join(HOME, 'editor-projects'), BACKUPS = path.join(HOME, 'backups');
+export const PORT = Number(process.env.DNL_PORT ?? 5311) + part, PROJECTS = path.join(HOME, 'editor-projects'), BACKUPS = path.join(HOME, 'backups');
 export const IDS = { demo: DEMO, rich: 'rich0001', big: 'big00300' };
 
 const demoFile = path.join(ROOT, 'test', 'demo', 'project.json');
@@ -38,7 +39,9 @@ export async function reset() {
   for (const [key, make] of Object.entries(variants)) await fs.writeFile(projectFile(key), JSON.stringify({ ...make(structuredClone(p)), id: IDS[key] }, null, 2));
 }
 
+const portFree = (port) => new Promise((resolve) => { const s = net.createServer().on('error', () => resolve(false)); s.listen(port, '127.0.0.1', () => s.close(() => resolve(true))); });
 export async function startBackend() {
+  if (!await portFree(PORT)) { console.error(`連接埠 ${PORT} 已經有程式在用，可能是另一個測試還在跑。可以等它結束，或設定環境變數 DNL_PORT 換一個，例如 5411。`); process.exit(1); }
   for (const id of Object.values(IDS)) await fs.cp(path.dirname(demoFile), path.join(PROJECTS, id), { recursive: true });
   await reset();
   return start(process.execPath, [path.join(ROOT, 'dev', 'server.js'), '--no-open', '--port', String(PORT), '--projects', PROJECTS, '--backups', BACKUPS], `127.0.0.1:${PORT}/`);
