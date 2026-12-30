@@ -59,6 +59,7 @@ const save = async () => {
   await done.or(force).first().waitFor();
   if (await force.isVisible()) await force.click();
   await done.waitFor();
+  await page.waitForFunction(() => !window.__dnlDirty()); // 上一次的「已存檔」可能還在畫面上，要等這一次真的存完
 };
 const chooseFile = async (button, file, n = 0) => { const c = page.waitForEvent('filechooser'); await page.getByRole('button', { name: button, exact: true }).nth(n).click(); await (await c).setFiles(file); };
 const downloaded = async (act) => { const d = page.waitForEvent('download'); await act(); const f = await d; return { name: f.suggestedFilename(), text: await fs.readFile(await f.path(), 'utf8') }; };
