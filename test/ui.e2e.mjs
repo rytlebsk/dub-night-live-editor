@@ -14,7 +14,7 @@ before(async () => { browser = await chromium.launch({ channel: 'msedge', headle
 after(() => browser.close());
 beforeEach(async () => {
   await reset();
-  page = await (await browser.newContext({ viewport: { width: 1500, height: 900 }, acceptDownloads: true })).newPage();
+  page = await (await browser.newContext({ locale: 'zh-TW', viewport: { width: 1500, height: 900 }, acceptDownloads: true })).newPage();
   errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !m.text().startsWith('Failed to load resource')) errors.push(m.text()); });

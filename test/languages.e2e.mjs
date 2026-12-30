@@ -1,0 +1,137 @@
+// 語言的畫面測試：npm run test:languages。英文換成假語言（見 pseudo.mjs），走過所有畫面，找沒放進語言檔的文字和超出範圍的文字；
+// 再檢查切換語言時不影響正在做的事。專案內容全部換成英文，畫面上的中文就一定是介面漏掉的。
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), SHOTS = path.join(ROOT, '.test/languages-shots');
+process.env.DNL_UI = path.join(ROOT, '.test/languages-ui'); process.env.DNL_PART = '9/10';
+const { IDS, PORT, projectFile, startBackend } = await import('../dev/backend.mjs');
+const URL_ = `http://127.0.0.1:${PORT}/`;
+let browser, backend;
+before(async () => {
+  const built = spawnSync(process.execPath, [path.join(ROOT, 'node_modules/vite/bin/vite.js'), 'build', '--config', path.join(ROOT, 'test/pseudo.vite.mjs')], { cwd: ROOT, encoding: 'utf8' });
+  assert.equal(built.status, 0, built.stdout + built.stderr);
+  await fs.rm(SHOTS, { recursive: true, force: true }); await fs.mkdir(SHOTS, { recursive: true });
+  backend = await startBackend();
+  let n = 0; const english = (v) => (typeof v === 'string' ? (/[^\x00-\x7f]/.test(v) ? `Text ${++n}` : v) : Array.isArray(v) ? v.map(english) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, english(x)])) : v);
+  for (const id of Object.keys(IDS)) await fs.writeFile(projectFile(id), JSON.stringify(english(JSON.parse(await fs.readFile(projectFile(id), 'utf8')))));
+  browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
+});
+after(async () => { await browser?.close(); backend?.removeAllListeners('exit'); backend?.kill(); });
+
+async function start(locale, width = 1500, height = 900) {
+  const page = await (await browser.newContext({ viewport: { width, height }, locale, acceptDownloads: true })).newPage();
+  page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
+  return page;
+}
+const open = async (page, key = 'rich') => { await page.goto('about:blank'); await page.goto(`${URL_}#${IDS[key]}`); await page.locator('.blk').first().waitFor(); };
+
+// 在頁面裡執行：回傳有中文的文字，以及被裁掉、超出容器或蓋到別的按鈕的文字
+function inspect() {
+  const han = /[\u3400-\u9fff\uff08\uff09\uff0c\u3002\u3001\uff1a]/, left = new Set(), cut = new Set();
+  const visible = (el) => el.checkVisibility({ visibilityProperty: true }) && el.getClientRects().length;
+  const name = (el) => `<${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${typeof el.className === 'string' && el.className ? `.${el.className.replaceAll(' ', '.')}` : ''}> ${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 50)}`;
+  for (const el of document.querySelectorAll('body *')) {
+    if (!visible(el)) continue;
+    for (const a of ['title', 'aria-label', 'placeholder', 'alt']) if (han.test(el.getAttribute(a) ?? '')) left.add(`${a}: ${el.getAttribute(a)}`);
+    const texts = [...el.childNodes].filter((n) => n.nodeType === 3 && n.data.trim());
+    if (texts.some((n) => han.test(n.data))) left.add(name(el));
+    if (!texts.length || (el.closest('#tl') && !el.closest('.hd')) || el.closest('#caption, #toasts, option, .cards .txt') || el.tagName === 'TEXTAREA') continue;
+    // 文字實際佔的範圍，要在每一層會裁切的容器裡面。可以左右捲動的，或寫明用 … 省略的不算
+    const range = document.createRange(); range.selectNodeContents(el);
+    const r = range.getBoundingClientRect();
+    for (let box = el; box && box !== document.documentElement; box = box.parentElement) {
+      const s = getComputedStyle(box), b = box.getBoundingClientRect();
+      if (s.textOverflow === 'ellipsis' && s.overflowX !== 'visible') break;
+      if (['auto', 'scroll'].includes(s.overflowX) && box.scrollWidth > box.clientWidth + 1) { cut.add(`左右要捲動：${name(box)}`); break; }
+      if ((box.matches('button, label, h1, h2, dialog, .panel, .face') || s.overflowX !== 'visible') && (r.right > b.right + 1 || r.left < b.left - 1)) { cut.add(`超出 ${Math.round(Math.max(r.right - b.right, b.left - r.left))}px：${name(box)} ← ${name(el)}`); break; }
+    }
+    if (el.matches('.face') && r.height > el.clientHeight + 1) cut.add(`太高：${name(el)}`);
+    if (r.right > innerWidth + 1) cut.add(`超出視窗：${name(el)}`);
+  }
+  // 按鈕和欄位互相蓋到
+  const area = (el) => { if (!/^H\d$/.test(el.tagName)) return el.getBoundingClientRect(); const text = document.createRange(); text.selectNodeContents(el); return text.getBoundingClientRect(); }; // 標題只算文字，不算整列
+  const items = [...document.querySelectorAll('button, input, select, h1, h2')].filter((el) => visible(el) && !el.closest('#tl, #window-buttons') && (!document.querySelector('dialog[open]') || el.closest('dialog')));
+  for (const [i, a] of items.entries()) for (const b of items.slice(i + 1)) {
+    if (a.contains(b) || b.contains(a) || a.parentElement !== b.parentElement) continue;
+    const p = area(a), q = area(b);
+    if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2) cut.add(`重疊：${name(a)} 和 ${name(b)}`);
+  }
+  return { left: [...left], cut: [...cut] };
+}
+
+/** 走過所有畫面，每到一個就呼叫 look(名稱) */
+async function tour(page, look) {
+  const dialog = page.locator('#dialog'), close = async () => { await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.getElementById('dialog').open); };
+  const pick = (i) => page.locator(`.row >> nth=${i}`).locator('.num').click({ modifiers: i ? ['Control'] : [] });
+  await page.goto(URL_); await page.locator('.card').first().waitFor(); await look('專案清單');
+  await page.route('**/api/status', async (r) => r.fulfill({ json: { ...(await (await r.fetch()).json()), found: false, gameRunning: true } })); await page.route('**/api/projects', (r) => r.fulfill({ json: [] }));
+  await page.goto('about:blank'); await page.goto(URL_); await page.locator('.empty').waitFor(); await look('專案清單-空的'); await page.unroute('**/api/projects');
+  await page.route('**/api/projects', (r) => r.fulfill({ status: 500, json: { error: 'server', detail: 5 } })); await page.goto('about:blank'); await page.goto(URL_); await page.locator('#shelf p').waitFor(); await look('專案清單-讀不到'); await page.unroute('**/api/projects'); await page.unroute('**/api/status');
+  await open(page);
+  const tabs = page.locator('#tabs [role=tab]');
+  for (const [i, name] of ['台詞', '翻譯', '角色', '資訊', '檢查'].entries()) { await tabs.nth(i).click(); await look(`分頁-${name}`); }
+  await tabs.nth(0).click(); await pick(0); await look('檢視欄-一句'); await pick(1); await look('檢視欄-兩句');
+  if (await page.locator('#layout').count()) { await page.locator('#layout').click(); await look('版面選單'); await page.keyboard.press('Escape'); }
+  await page.locator('#settings').click(); for (const [i, name] of ['一般', '快捷鍵', '問題回報'].entries()) { await dialog.locator('[role=tab]').nth(i).click(); await page.waitForTimeout(60); await look(`設定-${name}`); }
+  await dialog.locator('[role=tab]').nth(1).click(); await dialog.locator('.key').nth(0).click(); await page.waitForTimeout(50); await look('設定-錄製'); await page.keyboard.press('n'); await look('設定-按鍵重複'); await close();
+  await page.locator('#backups').click(); await dialog.locator('h2').waitFor(); await look('備份'); await close();
+  const button = (key) => page.locator('#pane, #inspector').getByRole('button', { name: words[key], exact: true });
+  const words = await page.evaluate(() => window.__words);
+  for (const [name, key] of [['取代文字', 'lines.replace'], ['匯出CSV', 'lines.exportCsv'], ['從字幕建立', 'lines.fromCues'], ['複製給角色', 'inspector.chorus']]) { await button(key).click(); await dialog.locator('h2').waitFor(); await look(name); await close(); }
+  await tabs.nth(1).click(); await button('translations.remove').click(); await dialog.locator('h2').waitFor(); await look('移除語言'); await close();
+  await tabs.nth(2).click(); await button('cast.remove').first().click(); await dialog.locator('h2').waitFor(); await look('刪除角色'); await close();
+  await button('cast.grab').first().click(); await dialog.locator('h2').waitFor(); await look('頭像範圍'); await close();
+  await tabs.nth(0).click(); await page.locator('.row input').first().fill('changed'); await look('有未存的修改');
+  for (const [name, status, error] of [['遊戲執行中', 423, 'game-running'], ['別處改過', 409, 'changed'], ['沒存成功', 500, 'ENOSPC']]) {
+    await page.route('**/api/projects/*', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status, json: { error } }) : r.continue())); await page.locator('#save').click(); await dialog.locator('h2').waitFor(); await look(name); await close(); await page.unroute('**/api/projects/*');
+  }
+  await page.locator('#back').click(); await dialog.locator('h2').waitFor(); await look('離開前詢問'); await dialog.locator('.end button').nth(1).click(); await page.locator('.card').first().waitFor();
+  await page.route('**/api/update{,/**}', (r) => r.fulfill({ json: r.request().url().endsWith('check') ? { supported: true, found: { version: '9.9.9', notes: 'notes' } } : { stage: 'downloading', received: 5, total: 10 } }));
+  await page.goto('about:blank'); await page.goto(URL_); await dialog.locator('h2').waitFor(); await look('有新版'); await dialog.locator('.primary').click(); await dialog.locator('progress').waitFor(); await look('下載中');
+  await page.unroute('**/api/update{,/**}');
+}
+
+for (const [width, height] of [[1500, 900], [1000, 700], [640, 480]]) {
+  for (const locale of ['zh-TW', 'en-US']) test(`${locale === 'en-US' ? '假語言' : '繁體中文'} ${width}×${height}：沒有漏掉的文字，也不超出範圍`, async () => {
+    const page = await start(locale, width, height), found = [];
+    await tour(page, async (name) => {
+      await page.waitForTimeout(80); if (locale === 'en-US') await page.screenshot({ path: path.join(SHOTS, `${width}-${name}.png`) });
+      const { left, cut } = await page.evaluate(inspect);
+      if (locale === 'en-US') found.push(...left.map((x) => `${name}｜沒放進語言檔：${x}`));
+      found.push(...cut.map((x) => `${name}｜${x}`));
+    });
+    assert.equal(await page.evaluate(() => document.documentElement.lang), locale === 'en-US' ? 'en' : 'zh-TW');
+    await page.context().close(); assert.deepEqual([...new Set(found)], []); assert.deepEqual(page.errors, []);
+  });
+}
+
+test('切換語言馬上生效，不影響還沒存的修改、選取、播放、設定和開著的對話框', async () => {
+  const page = await start('zh-TW'); await open(page, 'demo');
+  const use = (code) => page.evaluate((c) => { window.__settings.language = c; }, code), text = (sel) => page.locator(sel).first().textContent();
+  await page.locator('.row input').nth(1).fill('unsaved change'); await page.locator('.row .num').nth(0).click(); await page.locator('.row .num').nth(1).click({ modifiers: ['Control'] });
+  await page.evaluate(() => { document.getElementById('pane').scrollTop = 40; }); await page.locator('#play').click(); await page.waitForTimeout(300);
+  const now = () => page.evaluate(() => ({ dirty: window.__dnlDirty(), selected: [...document.querySelectorAll('.blk.on')].map((e) => e.dataset.id), text: document.querySelectorAll('.row input')[1].value, scroll: document.getElementById('pane').scrollTop, undo: document.getElementById('undo').disabled, video: document.getElementById('video').paused, settings: { ...window.__settings, language: '' } }));
+  const was = await now(); assert.equal(was.dirty, true); assert.equal(was.selected.length, 2); assert.equal(was.video, false);
+  const clock = await text('#clock');
+  await use('en'); await page.waitForFunction(() => document.documentElement.lang === 'en');
+  assert.match(await text('#save'), /^\[/); assert.match(await page.locator('#play').getAttribute('title'), /^\[|\[/); assert.deepEqual(await now(), was);
+  await page.waitForTimeout(300); assert.ok(await text('#clock') > clock); // 還在播放
+  assert.match(await page.evaluate(() => getComputedStyle(document.body).fontFamily), /Segoe UI/);
+  await use('ja'); assert.equal(await text('#save'), 'ほぞん'); assert.match(await text('#undo'), /^\[/); // 沒翻的顯示英文
+  assert.match(await page.evaluate(() => getComputedStyle(document.body).fontFamily), /Yu Gothic UI/);
+  await use('zh-TW'); assert.equal(await text('#save'), '存檔'); assert.match(await page.evaluate(() => getComputedStyle(document.body).fontFamily), /Noto Sans TC/);
+  // 對話框裡已經顯示的說明也要跟著變
+  await page.locator('#play').click(); await page.locator('#settings').click(); await page.locator('#dialog .tools button').first().click(); await page.waitForFunction(() => document.querySelector('#dialog [role=status]').textContent.includes('沒有自動更新'));
+  await use('en'); await page.waitForFunction(() => document.querySelector('#dialog [role=status]').textContent.startsWith('[')); assert.match(await text('#dialog h2'), /^\[/);
+  assert.deepEqual((await page.evaluate(inspect)).left, []);
+  // 重新開啟後記得選擇；改回空的就跟著 Windows
+  await page.evaluate(() => { window.__dnlDirty = null; }); const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('dnl-settings')).language); assert.equal(saved, 'en');
+  await use(''); assert.equal(await page.evaluate(() => document.documentElement.lang), 'zh-TW'); assert.deepEqual(page.errors, []);
+  await page.context().close();
+});

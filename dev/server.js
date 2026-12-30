@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { overlay, structureErrors } from '../src/core/core.js';
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), UI = path.join(ROOT, 'dist-ui');
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), UI = process.env.DNL_UI ?? path.join(ROOT, 'dist-ui'); // 語言測試用另外編譯的畫面
 const KEEP_BACKUPS = 100;
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
