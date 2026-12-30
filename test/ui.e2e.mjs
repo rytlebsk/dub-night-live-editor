@@ -918,7 +918,8 @@ test('自動存檔：時間到才存，不影響復原、選取、游標和輸�
 test('自動存檔：剛好存檔時正在打字，復原仍是一步', async (t) => {
   if (!await gameOff()) return t.skip('遊戲正在執行');
   await autosaves(); await open(); await autosave('1'); await row('l2').locator('input').fill('先改'); await page.clock.fastForward(59500);
-  const input = row('l1').locator('input'); await input.focus(); await key('End'); await page.keyboard.type('一'); await until(status, (s) => s.startsWith('已自動存檔')); await page.keyboard.type('二');
+  const input = row('l1').locator('input'); await input.focus(); await key('End');
+  await until(async () => { await page.keyboard.type('一'); return (await disk()).lines[0].text; }, (s) => s.endsWith('一')); await page.keyboard.type('二'); // 一直打字，停太久會另起一步
   await key('Escape'); await key('Control+z'); assert.equal(await input.inputValue(), '等等我們！'); assert.equal(await row('l2').locator('input').inputValue(), '先改');
 });
 test('自動存檔：拖曳中、對話框開著時延後', async (t) => {
