@@ -79,14 +79,19 @@ fn open(exe: &Path, extra: &[(&str, String)]) -> io::Result<Child> {
     Ok(child)
 }
 
-/// P1：開啟保留的舊版，等它準備好。回傳之後就該結束自己。
-pub fn begin(files: &Files, version: &str) -> Result<(), Error> {
+/// 已經準備好、正在等 P1 結束的 P2。P1 還沒結束前它什麼都不會動，所以可以放心取消。
+pub struct Waiting(Child);
+impl Waiting {
+    pub fn cancel(mut self) { let _ = self.0.kill(); let _ = self.0.wait(); }
+}
+
+/// P1：開啟保留的舊版，等它準備好。回傳之後就該結束自己，或是取消。
+pub fn begin(files: &Files, version: &str) -> Result<Waiting, Error> {
     let me = std::process::id();
     let started = Handle::event(&format!("Local\\dnl-update-{me}-started")).ok_or_else(|| error("handover", "event"))?;
-    let mut child = open(&files.old, &[(FINISH, me.to_string()), (TO, version.into())]).map_err(|e| error("handover", e.raw_os_error().unwrap_or(0)))?;
-    if wait(&[started.0, child.as_raw_handle() as HANDLE], Duration::from_secs(15)) == Some(0) { return Ok(()); }
-    let _ = child.kill();
-    let _ = child.wait();
+    let child = open(&files.old, &[(FINISH, me.to_string()), (TO, version.into())]).map_err(|e| error("handover", e.raw_os_error().unwrap_or(0)))?;
+    if wait(&[started.0, child.as_raw_handle() as HANDLE], Duration::from_secs(15)) == Some(0) { return Ok(Waiting(child)); }
+    Waiting(child).cancel();
     Err(error("handover", "start"))
 }
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { api, messageOf } from '../../lib/api';
+import { locked } from '../../state/dialogs';
 
 const { version } = defineProps<{ version: string }>();
 const emit = defineEmits<{ done: [problem: string | null] }>();
@@ -14,14 +15,15 @@ onMounted(async () => {
     for (;;) {
       const now = await api.updateProgress();
       if (closed) return;
-      if (now.stage === 'failed') { emit('done', now.message ?? '沒有下載成功'); return; }
-      if (now.stage === 'ready') break;
+      if (now.stage === 'failed') { emit('done', now.message ?? '沒有更新成功'); return; }
+      if (now.stage === 'ready' && !installing.value) {
+        locked.value = installing.value = true; // 從這裡開始不能關掉，也就改不到專案
+        await api.installUpdate(); // 成功後視窗會關掉，由新版接手。關掉前外殼還會再確認一次，所以繼續看有沒有失敗
+      }
       [received.value, total.value] = [now.received, now.total];
       await new Promise((resolve) => { setTimeout(resolve, 200); });
       if (closed) return;
     }
-    installing.value = true;
-    await api.installUpdate(); // 成功後視窗會關掉，由新版接手
   } catch (e) { if (!closed) emit('done', messageOf(e)); }
 });
 onBeforeUnmount(() => { closed = true; if (!installing.value) void api.cancelUpdate().catch(() => {}); });

@@ -389,6 +389,21 @@ test('更新：有未存的修改先問，取消就不更新；存檔後才開�
   await go(); await dlg('取消').click(); await page.waitForTimeout(200); assert.ok(!s.calls.some((c) => c.startsWith('start'))); assert.notEqual((await disk()).lines[0].text, '更新前改的'); assert.equal(await row('l1').locator('input').inputValue(), '更新前改的');
   await go(); await dlg('存檔').last().click(); await page.getByText('正在換成新版').waitFor(); assert.equal((await disk()).lines[0].text, '更新前改的'); assert.equal(s.calls.at(-1), 'install');
 });
+test('更新：換版中按 Esc 關不掉，也改不到專案；沒換成就說明原因並繼續編輯', async () => {
+  const s = await updates({ found: null }); await open(); s.found = { version: '1.4.1', notes: '' }; s.stages = [{ stage: 'ready' }];
+  await key('Control+,'); await dlg('現在檢查更新').click(); await dlg('查看新版').click(); await dlg('更新並重開').click(); const busy = page.getByText('正在換成新版'); await busy.waitFor(); await until(() => s.calls.includes('install'), true);
+  const text = await row('l1').locator('input').inputValue(); for (let i = 0; i < 4; i++) { await key('Escape'); await page.waitForTimeout(60); } assert.ok(await busy.isVisible());
+  await page.evaluate(() => document.getElementById('dialog').close()); await page.waitForTimeout(100); assert.ok(await busy.isVisible()); // 不管怎麼關掉的，都會再打開
+  const r = await blk('l2').boundingBox(); await page.mouse.dblclick(r.x + r.width + 30, r.y + 10); await drag(mid(r), { x: mid(r).x + 80, y: mid(r).y }); await row('l1').locator('input').evaluate((el) => el.focus()); await page.keyboard.type('偷改'); for (const k of ['n', 'Delete', 'Control+d', 'Control+z']) await key(k);
+  assert.deepEqual([await count(), await row('l1').locator('input').inputValue(), await page.evaluate(() => window.__dnlDirty())], [11, text, false]);
+  s.stages = [{ stage: 'failed', message: '還有沒存的修改，所以沒有更新。' }]; await page.getByText('還有沒存的修改，所以沒有更新').waitFor(); await dlg('關閉').click(); await row('l1').locator('input').fill('照常編輯'); await key('Escape'); assert.equal(await page.evaluate(() => window.__dnlDirty()), true);
+});
+test('更新：關視窗前再確認時，只有使用者沒同意過的修改才算；按了不存檔的不算', async () => {
+  const s = await updates({ found: null }); s.stages = [{ stage: 'ready' }]; await open(); s.found = { version: '1.4.1', notes: '' }; const changed = () => page.evaluate(() => window.__dnlChanged());
+  await row('l1').locator('input').fill('不要存'); await key('Escape'); await key('Control+,'); await dlg('現在檢查更新').click(); await dlg('查看新版').click(); await dlg('更新並重開').click(); await dlg('不存檔').click(); await page.getByText('正在換成新版').waitFor();
+  assert.deepEqual([await changed(), await page.evaluate(() => window.__dnlDirty())], [false, true]);
+  await row('l1').locator('input').evaluate((el) => { el.value = '之後改的'; el.dispatchEvent(new Event('input', { bubbles: true })); }); assert.equal(await changed(), true);
+});
 test('更新：更新完的提示；新版開不起來換回後說明，之後不再自動提那一版', async () => {
   const about = (update) => page.route('**/api/about', (r) => r.fulfill({ json: { version: '1.4.0', windows: '10', webview2: '1', update } })); const s = await updates({ found: null });
   await about({ outcome: 'done', version: '' }); await shelf(); await page.getByText('已經更新到新版').waitFor(); await page.unroute('**/api/about');

@@ -5,7 +5,7 @@ import { api, messageOf, type Release } from '../lib/api';
 import { record } from '../lib/log';
 import { hold } from './autosave';
 import { ask, current, openDialog } from './dialogs';
-import { view } from './editor';
+import { snapshot, state, view } from './editor';
 import { stop } from './playback';
 import { confirmSaved } from './session';
 import { settings } from './settings';
@@ -50,8 +50,14 @@ export async function offerUpdate(found: Release) {
   await api.updateLater().catch(() => {});
 }
 
+// 使用者同意更新時的專案內容。之後又有改變，就是沒問過使用者的修改
+let agreed = '';
+const content = () => (state.project ? snapshot() : '');
+export const changedSinceAgreed = () => content() !== agreed;
+
 async function update(version: string) {
   if (!await confirmSaved('要先存檔再更新嗎？更新時編輯器會重新開啟。')) return;
+  agreed = content();
   stop();
   const problem = await openDialog<string>(UpdateProgress, { version });
   if (problem) await tellFailure('沒有更新', problem);

@@ -213,7 +213,7 @@ impl Updater {
     }
 
     /// 下載好之後：再驗證一次，留下舊版，交給 handover 換檔。hand_over 收到檔名和新版本。
-    pub fn install(&self, hand_over: impl FnOnce(&Files, &str) -> Result<(), Error>) -> Result<(), Error> {
+    pub fn install<T>(&self, hand_over: impl FnOnce(&Files, &str) -> Result<T, Error>) -> Result<T, Error> {
         let (v, signature) = {
             let mut j = self.job();
             if j.stage != "ready" { return Err(error("not-ready", j.stage)); }
@@ -223,11 +223,17 @@ impl Updater {
         let files = self.files();
         let result = self.verify(&v, &files, &signature).and_then(|_| files.keep_old(&self.running).map_err(disk)).and_then(|_| hand_over(&files, &v));
         self.log.write("update-install", &[("version", v), ("result", result.as_ref().map_or_else(reason, |_| "ok".into()))]);
-        if let Err(e) = &result {
-            files.tidy(&self.running);
-            *self.job() = Job { stage: "failed", error: Some(e.clone()), ..Job::default() };
-        }
+        if let Err(e) = &result { self.fail(e.clone()); }
         result
+    }
+    /// 換檔前的最後確認沒過：留在目前的版本，畫面會看到原因。要先停掉換檔的程式，舊版才刪得掉。
+    pub fn abort(&self, code: &'static str) {
+        self.log.write("update-abort", &[("result", code.into())]);
+        self.fail(error(code, ""));
+    }
+    fn fail(&self, e: Error) {
+        self.files().tidy(&self.running);
+        *self.job() = Job { stage: "failed", error: Some(e), ..Job::default() };
     }
 }
 

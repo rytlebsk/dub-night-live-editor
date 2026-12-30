@@ -2,11 +2,13 @@ import { createApp } from 'vue';
 import App from './App.vue';
 import { recordError, sendLog } from './lib/log';
 import { dirty } from './state/editor';
+import { changedSinceAgreed } from './state/updates';
 import './style.css';
 
 // 外殼關視窗前會問這個
-declare global { interface Window { __dnlDirty?: () => boolean } }
+declare global { interface Window { __dnlDirty?: () => boolean; __dnlChanged?: () => boolean } }
 window.__dnlDirty = () => { void sendLog(); return dirty.value; };
+window.__dnlChanged = () => { void sendLog(); return changedSinceAgreed(); }; // 更新前最後一次確認
 window.addEventListener('beforeunload', (e) => { if (dirty.value) e.preventDefault(); });
 window.addEventListener('hashchange', () => location.reload());
 

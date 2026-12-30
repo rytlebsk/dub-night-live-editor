@@ -180,6 +180,15 @@ try:
     fails('資料夾唯讀', '不能寫入', lambda p: acl(p, '/deny', f'{who}:(WD)'), lambda p: acl(p, '/remove:d', who))
     publish(NEW, new_exe, signature='1.3.9'); place = Place('簽章裡是舊版本'); place.start(); page = place.page(); ask(page, NEW); update_now(page); ok('簽章裡是舊版本：不接受', page.until(f"{dialog}.includes('沒有通過驗證')", 20) and place.exes() == [place.exe.name]); place.close()
 
+    # 換檔程式準備好之後，專案又有沒問過的修改：取消，留在舊版，之後還能再更新
+    publish(NEW, new_exe); place = Place('換檔前 又有修改'); first = place.start(); page = place.page(); ask(page, NEW)
+    page.js("window.asked=0;window.realChanged=window.__dnlChanged;window.__dnlChanged=()=>{asked++;return true}"); update_now(page)
+    ok('換檔前又有修改：說明原因', page.until(f"{dialog}.includes('更新前專案又有修改')", 20) and page.js('asked') == 1, page.js(dialog))
+    ok('換檔前又有修改：留在舊版，只剩一個程式', first.poll() is None and until(lambda: len(place.running()) == 1, 5) and place.exes() == [place.exe.name] and sha(place.exe) == sha(old_exe), place.exes())
+    ok('換檔前又有修改：紀錄寫下原因', 'update-abort result=unsaved' in place.log() and 'exit why=update' not in place.log())
+    page.js("window.__dnlChanged=window.realChanged"); page.click(btn('關閉')); page.click("document.getElementById('settings')"); page.click(btn('現在檢查更新')); page.click(btn('查看新版')); ask(page, NEW); update_now(page)
+    ok('換檔前又有修改：再更新一次就好', version_of(place, NEW) and sha(place.exe) == sha(new_exe)); place.close()
+
     # 下載途中關閉
     publish(NEW, new_exe); how['slow'] = True; place = Place('下載 途中關閉'); place.start(); page = place.page(); ask(page, NEW); update_now(page); page.until(f"{dialog}.includes('下載中，1')", 10); page.shot(T / '4-下載中.png')
     ok('下載途中關得掉', place.close()); ok('原本的 exe 沒變', sha(place.exe) == sha(old_exe), place.exes()); how.clear()

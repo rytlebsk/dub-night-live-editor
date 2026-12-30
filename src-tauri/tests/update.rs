@@ -138,7 +138,22 @@ fn 下載並驗證後才算準備好() {
     let mut seen = String::new();
     s.updater.install(|f, v| { assert_eq!(fs::read(&f.old).unwrap(), b"MZ old"); seen = v.into(); Ok(()) }).unwrap();
     assert_eq!(seen, "1.4.1");
-    assert!(s.updater.install(|_, _| panic!("不能裝第二次")).is_err());
+    assert!(s.updater.install(|_, _| -> Result<(), _> { panic!("不能裝第二次") }).is_err());
+}
+
+#[test]
+fn 換檔前取消_留在舊版_看得到原因_可以再試() {
+    let s = setup();
+    s.release(GOOD, reply(APP));
+    for code in ["unsaved", "no-answer"] {
+        assert_eq!(s.download(), ("ready".into(), "".into()));
+        s.updater.install(|_, _| Ok(())).unwrap();
+        s.updater.abort(code);
+        assert_eq!(s.wait(), ("failed".into(), code.into()));
+        let files = s.updater.files();
+        assert!(!files.old.exists() && !files.new.exists());
+        assert_eq!(fs::read(&s.exe).unwrap(), b"MZ old");
+    }
 }
 
 #[test]

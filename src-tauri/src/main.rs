@@ -2,7 +2,7 @@
 // 畫面是 tauri.conf.json 的 frontendDist，編譯時包進執行檔；外殼不認得裡面的內容。
 #![windows_subsystem = "windows"]
 
-use dnl_core::{api::{Api, Request, WindowAction}, handover, log::{outline, Log}, update::{Updater, RELEASES}};
+use dnl_core::{api::{Api, Request, WindowAction}, handover::{self, Waiting}, log::{outline, Log}, update::{Updater, RELEASES}};
 use std::collections::{HashMap, HashSet};
 use std::path::{absolute, Path, PathBuf};
 use std::ptr::null;
@@ -77,15 +77,19 @@ fn arg(name: &str) -> Option<PathBuf> {
     args.next().map(PathBuf::from)
 }
 
+/// 呼叫畫面上回答是或不是的函式。出錯當成是；兩秒沒回應就是 None。不能在主執行緒呼叫。
+fn ask(window: &WebviewWindow, name: &str) -> Option<bool> {
+    let (tx, rx) = mpsc::channel();
+    window.eval_with_callback(format!("(() => {{ try {{ return !!window.{name}?.(); }} catch {{ return true; }} }})()"), move |r| { let _ = tx.send(r); }).ok()?;
+    match rx.recv_timeout(Duration::from_secs(2)).ok()?.as_str() { "false" => Some(false), "true" => Some(true), _ => None }
+}
+
 /// 問畫面有沒有還沒存的修改，再決定關不關。在背景執行緒跑，畫面卡死也不會連外殼一起卡住。
 fn close(window: WebviewWindow, api: Arc<Api>, title: String) {
-    let (tx, rx) = mpsc::channel();
-    let asked = window.eval_with_callback("(() => { try { return !!window.__dnlDirty?.(); } catch { return true; } })()", move |r| { let _ = tx.send(r); });
-    let answer = asked.ok().and_then(|_| rx.recv_timeout(Duration::from_secs(2)).ok());
-    let question = match answer.as_deref() {
-        Some("false") => None,
-        Some("true") => Some("有還沒存的修改，關閉後會消失。\n\n要關閉嗎？"),
-        _ => Some("畫面沒有回應，還沒存的修改會消失。\n\n要關閉嗎？"),
+    let question = match ask(&window, "__dnlDirty") {
+        Some(false) => None,
+        Some(true) => Some("有還沒存的修改，關閉後會消失。\n\n要關閉嗎？"),
+        None => Some("畫面沒有回應，還沒存的修改會消失。\n\n要關閉嗎？"),
     };
     if let Some(text) = question {
         let owner = window.hwnd().map_or(std::ptr::null_mut(), |h| h.0);
@@ -119,13 +123,21 @@ fn show(app: &AppHandle) {
 }
 
 /// 換檔的程式已經準備好，把視窗關掉讓它接手。先等這個請求回應完。
-fn hand_over(app: AppHandle) {
+/// 關掉前再確認一次沒有使用者不知道的修改；有的話就取消，留在目前的版本。
+fn hand_over(app: AppHandle, updater: Arc<Updater>, next: Waiting) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(200));
         let api = app.state::<Arc<Api>>().inner().clone();
         api.finish_writes(Duration::from_secs(5));
+        let Some(window) = app.get_webview_window("main") else { return }; // 使用者自己先關掉了，一樣交給換檔的程式
+        let why = match ask(&window, "__dnlChanged") { Some(false) => None, Some(true) => Some("unsaved"), None => Some("no-answer") };
+        if let Some(why) = why {
+            next.cancel();
+            updater.abort(why);
+            return;
+        }
         api.log.write("exit", &[("why", "update".into())]);
-        if let Some(w) = app.get_webview_window("main") { let _ = w.destroy(); }
+        let _ = window.destroy();
     });
 }
 
@@ -199,7 +211,7 @@ fn main() {
             });
             api.install = Box::new({
                 let (app, updater) = (app.handle().clone(), updater.clone());
-                move || updater.install(handover::begin).map(|_| hand_over(app.clone()))
+                move || updater.install(handover::begin).map(|next| hand_over(app.clone(), updater.clone(), next))
             });
             api.updater = Some(updater);
             api.window = Box::new({ let app = app.handle().clone(); move |action| press(&app, action) });
