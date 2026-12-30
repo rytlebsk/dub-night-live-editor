@@ -69,8 +69,10 @@ label.check { display: inline-flex; align-items: center; gap: 6px; cursor: point
 #window-buttons .close:hover { background: #c42b1c; color: #fff; }
 #window-buttons svg { width: 10px; height: 10px; display: block; margin: auto; fill: none; stroke: currentColor; overflow: visible; }
 #window-buttons.inactive button:not(:hover) { color: #6f767e; }
-.bar h1 { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-#save-state { flex-shrink: 4; color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 6em; }
+/* 按鈕一定完整：標題和存檔狀態先縮短，還是放不下時整組按鈕換到下一行 */
+.bar:has(.actions) { flex-wrap: wrap; } .bar button { flex: none; } .bar .actions { flex: 1 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.bar h1 { flex: 1000 1 7em; max-width: max-content; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#save-state { flex: 1000 1 6em; max-width: max-content; color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 6em; }
 /* 面板：位置由 lib/layout.ts 算出，overflow 用 clip 才不會被 scrollIntoView 捲動 */
 #dock { position: relative; min-height: 0; overflow: clip; }
 #dock.free > .dock-panel { position: absolute; display: grid; grid-template-rows: 20px minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); overflow: hidden; isolation: isolate; container-type: inline-size; background: var(--panel); }
@@ -95,8 +97,8 @@ label.check { display: inline-flex; align-items: center; gap: 6px; cursor: point
 #clock { font-size: 14px; min-width: 9ch; }
 
 .panel { display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--panel); min-height: 0; }
-#tabs, .tabs { display: flex; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
-#tabs button, .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--dim); padding: 6px 10px; }
+#tabs, .tabs { display: flex; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+#tabs button, .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--dim); padding: 6px 10px; flex: none; }
 #tabs button[aria-selected=true], .tabs button[aria-selected=true] { color: var(--text); border-color: var(--text); }
 #pane { overflow: auto; padding: 10px; min-height: 0; }
 .tools { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
@@ -158,7 +160,7 @@ input[type=color] { width: 32px; height: 30px; padding: 2px; background: var(--r
 
 .timeline { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
 .tl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 6px 12px; font-size: 13px; }
-.tl-bar button { padding: 3px 10px; }
+.tl-bar button { padding: 3px 10px; } .tl-bar label { display: inline-flex; align-items: center; gap: 6px; }
 #tl { overflow: auto; position: relative; background: var(--bg); outline: none; }
 #tl-in { position: relative; min-height: 100%; }
 .lane { position: relative; display: flex; border-bottom: 1px solid var(--line); }
@@ -233,7 +235,7 @@ dialog dl.keys .clash { grid-column: 1 / -1; flex-wrap: wrap; padding: 8px 10px;
 @media (max-width: 720px) {
   :root { --head: 84px; }
   #dock { overflow: auto; }
-  .bar { flex-wrap: wrap; } .bar h1 { order: 9; flex-basis: 100%; }
+  .bar { flex-wrap: wrap; } .bar .actions { display: contents; } .bar h1 { order: 9; flex-basis: 100%; }
   .dock-title { display: none; } .screen { aspect-ratio: 16/9; } #pane { max-height: 60vh; }
   .panel { border-left: 1px solid var(--line); } #inspector { border-top: 1px solid var(--line); } .timeline { height: 320px; border-top: 1px solid var(--line); }
 }

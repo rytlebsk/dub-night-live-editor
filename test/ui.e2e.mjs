@@ -350,7 +350,7 @@ test('視窗按鈕：和存檔有距離，窄視窗不重疊；Tab 不會停在�
   await windowCalls(); await open();
   for (const width of [1500, 900, 721, 720, 640]) {
     await page.setViewportSize({ width, height: 700 }); await page.waitForTimeout(100); const w = await page.locator('#window-buttons').boundingBox();
-    for (const r of await page.locator('.bar > button, .bar > .menu, .bar > h1').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().right))) assert.ok(r <= w.x - 16, `${width} ${r} ${w.x}`);
+    for (const r of await page.locator('.bar button, .bar .menu, .bar h1').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().right))) assert.ok(r <= w.x - 16, `${width} ${r} ${w.x}`);
   }
   await page.locator('#pane').first().waitFor(); assert.equal(await page.evaluate(() => { document.getElementById('dock').scrollTop = 300; return document.getElementById('dock').scrollTop > 0 && document.querySelector('.bar').getBoundingClientRect().top; }), 0); // 單欄時頂列不會捲走
   await page.setViewportSize({ width: 1500, height: 900 }); await key('Control+,'); for (let i = 0; i < 12; i++) { await key('Tab'); assert.ok(await page.evaluate(() => !document.activeElement.closest('#window-buttons'))); } await closeDialog();

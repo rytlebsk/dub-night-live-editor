@@ -63,7 +63,8 @@ function inspect(foreign) {
       if ((box.matches('button, label, h1, h2, dialog, .panel, .face') || s.overflowX !== 'visible') && (r.right > b.right + 1 || r.left < b.left - 1)) { cut.add(`超出 ${Math.round(Math.max(r.right - b.right, b.left - r.left))}px：${name(box)} ← ${name(el)}`); break; }
     }
     if (el.matches('.face') && r.height > el.clientHeight + 1) cut.add(`太高：${name(el)}`);
-    if (r.right > innerWidth + 1) cut.add(`超出視窗：${name(el)}`);
+    const right = getComputedStyle(el).textOverflow === 'ellipsis' ? Math.min(r.right, el.getBoundingClientRect().right) : r.right; // 用 … 省略的只算看得到的部分
+    if (right > innerWidth + 1) cut.add(`超出視窗：${name(el)}`);
   }
   // 下拉選單被切掉的文字量不到，改成用同樣的字型量選到的那一項
   for (const el of document.querySelectorAll('select')) {
@@ -73,10 +74,10 @@ function inspect(foreign) {
     if (need > room + 1) cut.add(`選單放不下 ${Math.round(need - room)}px：${name(el).split('>')[0]}> ${text}`);
   }
   // 按鈕和欄位互相蓋到
-  const area = (el) => { if (!/^H\d$/.test(el.tagName)) return el.getBoundingClientRect(); const text = document.createRange(); text.selectNodeContents(el); return text.getBoundingClientRect(); }; // 標題只算文字，不算整列
+  const area = (el) => { if (!/^H\d$/.test(el.tagName)) return el.getBoundingClientRect(); const text = document.createRange(); text.selectNodeContents(el); const b = el.getBoundingClientRect(), r = text.getBoundingClientRect(); return { left: r.left, top: r.top, bottom: r.bottom, right: Math.min(r.right, b.right) }; }; // 標題只算看得到的文字，不算整列
   const items = [...document.querySelectorAll('button, input, select, h1, h2')].filter((el) => visible(el) && !el.closest('#tl, #window-buttons') && (!document.querySelector('dialog[open]') || el.closest('dialog')));
   for (const [i, a] of items.entries()) for (const b of items.slice(i + 1)) {
-    if (a.contains(b) || b.contains(a) || a.parentElement !== b.parentElement) continue;
+    if (a.contains(b) || b.contains(a) || (a.parentElement !== b.parentElement && !(a.closest('.bar') && b.closest('.bar')))) continue;
     const p = area(a), q = area(b);
     if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2) cut.add(`重疊：${name(a)} 和 ${name(b)}`);
   }
@@ -115,7 +116,7 @@ async function tour(page, look) {
   await page.unroute('**/api/update{,/**}');
 }
 
-for (const [width, height] of [[1500, 900], [1000, 700], [640, 480]]) {
+for (const [width, height] of [[1500, 900], [1000, 700], [860, 640], [768, 600], [725, 600], [640, 480]]) {
   for (const locale of REAL ? [REAL] : ['zh-TW', 'en-US']) test(`${REAL ?? (locale === 'en-US' ? '假語言' : '繁體中文')} ${width}×${height}：沒有漏掉的文字，也不超出範圍`, async () => {
     const page = await start(locale, width, height), found = [], foreign = REAL ? await foreignTo(REAL) : HAN;
     await tour(page, async (name) => {
@@ -128,6 +129,28 @@ for (const [width, height] of [[1500, 900], [1000, 700], [640, 480]]) {
     await page.context().close(); assert.deepEqual([...new Set(found)], []); assert.deepEqual(page.errors, []);
   });
 }
+
+// 頂列：視窗從窄拉到寬，標題長短都試，按鈕要完整、不蓋到標題，也不能碰到視窗按鈕
+for (const locale of REAL ? [REAL] : ['zh-TW', 'en-US']) test(`${REAL ?? (locale === 'en-US' ? '假語言' : '繁體中文')}：頂列在每種寬度都放得下`, async () => {
+  const page = await start(locale), found = [];
+  for (const title of ['Text', 'A very long project title that never fits next to all of the buttons in the title bar of this window']) {
+    const file = projectFile('demo'), project = JSON.parse(await fs.readFile(file, 'utf8')); project.title = title; await fs.writeFile(file, JSON.stringify(project));
+    await open(page, 'demo'); await page.locator('.row input').first().fill(`changed ${title.length}`);
+    for (let width = 640; width <= 1500; width += width < 1200 ? 15 : 100) {
+      await page.setViewportSize({ width, height: 700 });
+      // 跨過 720 時，版面晚一兩格畫面才換成單欄。等換好再量，一直沒換好就算失敗
+      await page.waitForFunction(() => document.getElementById('dock').classList.contains('free') !== matchMedia('(max-width: 720px)').matches); await page.evaluate(() => new Promise((ok) => { requestAnimationFrame(() => requestAnimationFrame(ok)); }));
+      if ([730, 760, 865, 1000].includes(width)) await page.screenshot({ path: path.join(SHOTS, `頂列-${locale}-${width}-${title.length}.png`), clip: { x: 0, y: 0, width, height: 110 } });
+      const { cut } = await page.evaluate(inspect, HAN), bar = await page.evaluate(() => {
+        const box = (s) => document.querySelector(s).getBoundingClientRect(), edge = box('#window-buttons').left, h = document.getElementById('title');
+        return [...document.querySelectorAll('.bar button, .bar h1, #save-state')].filter((e) => e.checkVisibility() && e.getBoundingClientRect().right > edge).map((e) => `碰到視窗按鈕：${e.id}`)
+          .concat([...document.querySelectorAll('.bar button')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => `按鈕被切：${e.id}`), h.scrollWidth > h.clientWidth + 1 && h.clientWidth < 80 ? [`標題只剩 ${h.clientWidth}px`] : []);
+      });
+      found.push(...[...cut, ...bar].map((x) => `${width}｜${title.length}｜${x}`));
+    }
+  }
+  await page.evaluate(() => { window.__dnlDirty = null; }); await page.context().close(); assert.deepEqual(found, []);
+});
 
 // 真的用哪個字型，要問瀏覽器；樣式裡寫的不一定找得到
 if (REAL) test(`${REAL}：文字用這種語言的字型`, async () => {

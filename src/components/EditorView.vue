@@ -26,13 +26,15 @@ onUnmounted(() => { for (const stop of stops) stop(); });
       <button id="back" class="quiet" @click="leave">{{ t('header.back') }}</button>
       <h1 id="title">{{ project.title || t('common.noTitle') }}</h1>
       <span id="save-state" role="status">{{ saveStatus }}</span>
-      <span class="grow" />
-      <button id="undo" class="quiet" :title="hint('undo')" :disabled="!canUndo" @click="step(-1)">{{ t('header.undo') }}</button>
-      <button id="redo" class="quiet" :title="hint('redo')" :disabled="!canRedo" @click="step(1)">{{ t('header.redo') }}</button>
-      <LayoutMenu v-if="!narrow" />
-      <button id="backups" class="quiet" @click="browseBackups">{{ t('header.backups') }}</button>
-      <button id="settings" class="quiet" :title="hint('settings')" @click="showSettings()">{{ t('common.settings') }}</button>
-      <button id="save" class="primary" :title="hint('save')" :disabled="!dirty || state.saving" @click="save()">{{ t('common.save') }}</button>
+      <div class="actions">
+        <span class="grow" />
+        <button id="undo" class="quiet" :title="hint('undo')" :disabled="!canUndo" @click="step(-1)">{{ t('header.undo') }}</button>
+        <button id="redo" class="quiet" :title="hint('redo')" :disabled="!canRedo" @click="step(1)">{{ t('header.redo') }}</button>
+        <LayoutMenu v-if="!narrow" />
+        <button id="backups" class="quiet" @click="browseBackups">{{ t('header.backups') }}</button>
+        <button id="settings" class="quiet" :title="hint('settings')" @click="showSettings()">{{ t('common.settings') }}</button>
+        <button id="save" class="primary" :title="hint('save')" :disabled="!dirty || state.saving" @click="save()">{{ t('common.save') }}</button>
+      </div>
     </header>
     <PanelDock />
   </main>
