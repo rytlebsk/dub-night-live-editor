@@ -138,6 +138,17 @@ test('合唱記號：複製給角色和往下複製', () => {
   p = choir(2, ''); p.lines[1].start_ms = 20; core.copyToCharacters(p, ['a1'], ['b', 'c']); assert.deepEqual([units(p), p.lines[1].start_ms], [['ac'], 20]); // 時間差一點的不算同一組，也不會被改
   p = project([line('x', 0, 1000), line('y', 2000, 3000)]); core.copyToCharacters(p, ['x', 'y'], ['b']); assert.equal(new Set(p.lines.map((l) => l.together)).size, 2); // 兩句各自一組
 });
+test('合唱記號：同角色有重複的台詞時，複製給角色不會留下落單的記號', () => {
+  const lone = (p) => core.chorusUnits(p.lines).filter((u) => u.length === 1 && u[0].together).map((u) => u[0].id);
+  let p = project([line('x', 0, 1000, 'a', '唱'), line('y', 0, 1000, 'a', '唱'), line('z', 0, 1000, 'a', '唱')]); core.copyToCharacters(p, ['x', 'y', 'z'], ['a', 'b']); assert.deepEqual([units(p), lone(p), p.lines.length], [['ab'], [], 4]);
+  p = choir(3); p.lines.push(line('dup', 0, 1000, 'a', '一起來唱')); core.copyToCharacters(p, ['dup'], ['d']); assert.deepEqual([units(p), lone(p)], [['abcd'], []]); // 只選重複的那句，也加入原本的一組
+  p = choir(4); p.lines[2].together = p.lines[3].together = 'U'; p.lines[2].character = 'a'; core.copyToCharacters(p, ['c1'], ['b']); assert.deepEqual(lone(p), []); // 兩組併成一組後，剩下的不留記號
+  let seed = 3; const rnd = (n) => (seed = seed * 16807 % 2147483647) % n;
+  for (let n = 0; n < 500; n++) {
+    p = choir(1, ''); p.lines = Array.from({ length: 2 + rnd(6) }, (_, i) => line(`l${i}`, 0, 1000, 'abcd'[rnd(4)], '唱'));
+    for (let k = 0; k < 4; k++) { core.copyToCharacters(p, p.lines.filter(() => rnd(2)).map((l) => l.id), 'abcd'.split('').filter(() => rnd(2))); assert.deepEqual(lone(p), [], `${n}`); }
+  }
+});
 test('合唱記號：切開整組後前後各一組，只切一句時拆開', () => {
   let p = choir(); const made = core.splitLines(p, ['a1', 'b1', 'c1'], 500);
   assert.deepEqual([units(p), made.length, new Set(p.lines.map((l) => l.together)).size], [['abc', 'abc'], 3, 2]);
@@ -220,11 +231,18 @@ const song = () => {
 const translated = () => { const p = project([line('a1', 0, 1000, 'a', '一起唱'), line('b1', 10, 1010, 'b', '一起唱'), line('a2', 2000, 3000, 'a', '再見')]); p.language = 'zh-TW'; return p; };
 const rowsOf = (p, code, keep) => core.translationRows(core.lineGroups(p), p.translations?.[code], keep).map((r) => r.map((l) => l.id).join('+'));
 
-test('翻譯：填一列套用整組，記下當時的原文；空白就刪掉；超過 500 字截掉', () => {
+test('翻譯：填一列套用整組，記下當時的原文；空白就刪掉；最多 500 字', () => {
   const p = translated(); core.addLanguage(p, 'ja');
   core.setTranslation(p, 'ja', ['a1', 'b1'], '歌おう '); assert.deepEqual(p.translations.ja, { a1: { text: '歌おう ', src: '一起唱' }, b1: { text: '歌おう ', src: '一起唱' } });
   core.setTranslation(p, 'ja', ['a1', 'b1'], ' \n'); assert.deepEqual(p.translations, { ja: {} });
   core.setTranslation(p, 'ja', ['a2'], 'あ'.repeat(501)); assert.equal(p.translations.ja.a2.text.length, 500);
+});
+test('翻譯：原本就超過 500 字的不會被截掉，可以縮短，不能加長', () => {
+  const p = translated(), set = (n, ids = ['a1', 'b1']) => { core.setTranslation(p, 'en', ids, 'x'.repeat(n)); return ids.map((id) => p.translations.en[id].text.length); };
+  p.translations = { en: { a1: { text: 'x'.repeat(600), src: '一起唱' }, b1: { text: 'x'.repeat(600), src: '一起唱' } } };
+  assert.deepEqual([set(599), set(620), set(510), set(511), set(500), set(501)], [[599, 599], [599, 599], [510, 510], [510, 510], [500, 500], [500, 500]]);
+  p.translations.en.a1.text = 'x'.repeat(600); assert.deepEqual(set(599), [599, 599]); // 同一列的各句一起縮短，不會變成不一樣
+  core.setTranslation(p, 'en', ['a1'], 'x'.repeat(600), true); assert.equal(p.translations.en.a1.text.length, 600); // 復原
 });
 test('翻譯：語言的新增和移除', () => {
   const p = translated(), before = structuredClone(p);

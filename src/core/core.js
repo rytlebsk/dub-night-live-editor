@@ -241,13 +241,17 @@ export function regroup(p, ids, change) {
   return result;
 }
 
-// 把時間和文字都和 src 完全相同的句子標成同一組，每個角色一句
+// 把時間和文字都和 src 完全相同的句子標成同一組，每個角色一句。
+// 同角色可能有重複的句子，所以從現有最大的一組開始補，沒選上的不留落單的記號。
 function tie(p, src) {
-  const unit = new Map([[src.character, src]]);
-  for (const l of p.lines) if (!unit.has(l.character) && l.start_ms === src.start_ms && l.end_ms === src.end_ms && l.text === src.text) unit.set(l.character, l);
-  if (unit.size < 2) return;
-  const mark = src.together || uid();
-  for (const l of unit.values()) l.together = mark;
+  const same = p.lines.filter((l) => l.start_ms === src.start_ms && l.end_ms === src.end_ms && l.text === src.text);
+  if (same.every((l) => l.character === src.character)) return;
+  regroup(p, same.map((l) => l.id), () => {
+    const base = chorusUnits(same).reduce((a, b) => (b.length > a.length ? b : a), [src]);
+    const unit = new Map(base.map((l) => [l.character, l])), mark = base[0].together || uid();
+    for (const l of same) if (!unit.has(l.character)) unit.set(l.character, l);
+    for (const l of unit.values()) l.together = mark;
+  });
 }
 
 // 複製出來的句子換成新的記號，和原本的那一組分開
@@ -564,11 +568,16 @@ export function translationRows(groups, byId = {}, together = new Set()) {
   });
 }
 
-// 填這幾句的譯文，空白就是刪掉
-export function setTranslation(p, code, ids, text) {
-  const value = text.slice(0, LIMITS.translation);
+// 這一格最多能填幾個字。舊版匯入的譯文可能已經超過上限，可以慢慢縮短，但不能再加長。
+export const translationRoom = (text = '') => Math.max(LIMITS.translation, text.length);
+
+// 填這幾句的譯文，空白就是刪掉。restore 用在復原：之前的內容再長也照樣放回去。
+export function setTranslation(p, code, ids, text, restore = false) {
   p.translations ??= {};
   const byId = p.translations[code] ??= {};
+  const old = ids.map((id) => byId[id]?.text ?? '').reduce((a, b) => (b.length > a.length ? b : a), '');
+  if (!restore && old.length > LIMITS.translation && text.length > old.length) return;
+  const value = restore ? text : text.slice(0, translationRoom(old));
   for (const l of p.lines) {
     if (!ids.includes(l.id)) continue;
     if (value.trim()) byId[l.id] = { text: value, src: l.text }; else delete byId[l.id];

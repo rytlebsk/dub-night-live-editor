@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount } from 'vue';
-import { LIMITS, languageName, type Line } from '../../core/core.js';
+import { LIMITS, languageName, translationRoom, type Line } from '../../core/core.js';
 import { commit } from '../../state/editor';
 import { codes, entryOf, rowOf, startEditing, stopEditing, type as translate } from '../../state/translations';
 import TranslationFlags from '../TranslationFlags.vue';
@@ -21,8 +21,8 @@ function type(e: Event) {
   <div v-for="code in codes" :key="code" class="field">
     <span>{{ languageName(code) }}翻譯<span v-if="rowOf(line, code).length > 1">合唱 {{ rowOf(line, code).length }} 句一起改</span></span>
     <textarea
-      rows="2" :value="entryOf(line, code)?.text ?? ''" :maxlength="LIMITS.translation" :lang="code" :aria-label="`${languageName(code)}翻譯`" placeholder="（還沒翻譯）"
-      @focus="startEditing(rowOf(line, code))" @blur="stopEditing" @input="translate(code, rowOf(line, code), ($event.target as HTMLTextAreaElement).value)"
+      rows="2" :value="entryOf(line, code)?.text ?? ''" :maxlength="translationRoom(entryOf(line, code)?.text)" :lang="code" :aria-label="`${languageName(code)}翻譯`" placeholder="（還沒翻譯）"
+      @focus="startEditing(code, rowOf(line, code))" @blur="stopEditing" @input="translate(code, rowOf(line, code), $event)"
     />
     <TranslationFlags :lines="rowOf(line, code)" :code="code" />
   </div>
