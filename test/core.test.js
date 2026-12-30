@@ -242,7 +242,7 @@ test('翻譯：原本就超過 500 字的不會被截掉，可以縮短，不能
   p.translations = { en: { a1: { text: 'x'.repeat(600), src: '一起唱' }, b1: { text: 'x'.repeat(600), src: '一起唱' } } };
   assert.deepEqual([set(599), set(620), set(510), set(511), set(500), set(501)], [[599, 599], [599, 599], [510, 510], [510, 510], [500, 500], [500, 500]]);
   p.translations.en.a1.text = 'x'.repeat(600); assert.deepEqual(set(599), [599, 599]); // 同一列的各句一起縮短，不會變成不一樣
-  core.setTranslation(p, 'en', ['a1'], 'x'.repeat(600), true); assert.equal(p.translations.en.a1.text.length, 600); // 復原
+  core.setTranslation(p, 'en', ['a1'], 'x'.repeat(600), 600); assert.equal(p.translations.en.a1.text.length, 600); // 復原
 });
 test('翻譯：語言的新增和移除', () => {
   const p = translated(), before = structuredClone(p);

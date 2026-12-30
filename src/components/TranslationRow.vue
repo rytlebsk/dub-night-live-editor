@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount } from 'vue';
-import { fmt, translationRoom, type Line } from '../core/core.js';
+import { fmt, type Line } from '../core/core.js';
 import { onEdgeLine } from '../lib/caret';
 import { characterOf, clickLine, jumpTo, select, selection } from '../state/editor';
 import { playSelection } from '../state/lines';
-import { entryOf, startEditing, stopEditing, type } from '../state/translations';
+import { entryOf, roomOf, startEditing, stopEditing, type } from '../state/translations';
 import TranslationFlags from './TranslationFlags.vue';
 
 const { lines, code } = defineProps<{ lines: Line[]; code: string; now: boolean }>();
@@ -39,7 +39,7 @@ function keydown(e: KeyboardEvent) {
     <span class="who">{{ who }}</span>
     <span class="source">{{ first.text.trim() || '（沒有文字）' }}</span>
     <textarea
-      rows="1" :value="text" :maxlength="translationRoom(text)" :lang="code" aria-label="譯文" placeholder="（還沒翻譯）"
+      rows="1" :value="text" :maxlength="roomOf(first, code)" :lang="code" aria-label="譯文" placeholder="（還沒翻譯）"
       @click.stop="$event.altKey && jumpTo(ids)" @dblclick.stop @focus="focus" @blur="blur" @input="type(code, lines, $event)" @keydown="keydown"
     />
     <TranslationFlags :lines="lines" :code="code" />

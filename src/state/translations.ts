@@ -10,7 +10,7 @@ export type Filter = 'all' | TranslationIssue;
 
 const view = reactive({
   code: '', filter: 'all' as Filter,
-  editing: { code: '', ids: new Set<string>() }, // 正在輸入哪個語言的哪幾句。輸入途中不和別列合併
+  editing: { code: '', ids: new Set<string>(), room: 0 }, // 正在輸入哪個語言的哪幾句，輸入途中不和別列合併。room 是最多幾個字
   kept: new Set<string>(), // 選了篩選之後編輯過的句子。填好了也留在畫面上，重新選篩選才整理
 });
 watch(() => state.id, () => show('', 'all'), { flush: 'sync' });
@@ -43,21 +43,24 @@ export const entryOf = (line: Line, language: string) => project.value.translati
 export function show(language: string, by: Filter) { view.code = language; view.filter = by; view.kept.clear(); stopEditing(); }
 
 const idsOf = (lines: readonly Line[]) => lines.map((l) => l.id);
-export function startEditing(language: string, lines: readonly Line[]) { view.editing = { code: language, ids: new Set(idsOf(lines)) }; }
-export function stopEditing() { view.editing = { code: '', ids: new Set() }; }
+export function startEditing(language: string, lines: readonly Line[]) { view.editing = { code: language, ids: new Set(idsOf(lines)), room: core.translationRoom(entryOf(lines[0]!, language)?.text) }; }
+export function stopEditing() { view.editing = { code: '', ids: new Set(), room: 0 }; }
+// 過長的譯文在輸入途中維持開始時的上限，離開後才縮小：輸入法會先刪掉選取的字再組字，中途變短不能算
+export const roomOf = (line: Line, language: string) => Math.max(core.translationRoom(entryOf(line, language)?.text), editingIn(language)?.has(line.id) ? view.editing.room : 0);
 // 篩選只看翻譯頁的語言，在檢視欄改別的語言不算
 function keepShown(language: string, lines: readonly Line[]) { if (language === code.value) for (const l of lines) view.kept.add(l.id); }
 
 export function type(language: string, lines: readonly Line[], e: Event) {
-  const box = e.target as HTMLTextAreaElement, { inputType, isComposing } = e as InputEvent, old = entryOf(lines[0]!, language)?.text ?? '';
-  const restore = inputType?.startsWith('history') ?? false; // 輸入框自己的復原和重做，不受 maxlength 限制
-  if (!restore && box.value.length > core.translationRoom(old)) {
+  const box = e.target as HTMLTextAreaElement, { inputType, isComposing } = e as InputEvent;
+  // 輸入框自己的復原和重做不受 maxlength 限制，之前的內容再長也照樣放回去
+  const room = inputType?.startsWith('history') ? Math.max(core.LIMITS.translation, box.value.length) : roomOf(lines[0]!, language);
+  if (box.value.length > room) {
     // 輸入法選字途中會暫時超過，選完後瀏覽器會去掉放不下的字，再通知一次
-    if (!isComposing) box.value = old;
+    if (!isComposing) box.value = entryOf(lines[0]!, language)?.text ?? '';
     return;
   }
   keepShown(language, lines);
-  core.setTranslation(project.value, language, idsOf(lines), box.value, restore);
+  core.setTranslation(project.value, language, idsOf(lines), box.value, room);
   commit(`translation-${language}-${lines[0]!.id}`);
 }
 export function keep(language: string, lines: readonly Line[]) {

@@ -571,13 +571,14 @@ export function translationRows(groups, byId = {}, together = new Set()) {
 // 這一格最多能填幾個字。舊版匯入的譯文可能已經超過上限，可以慢慢縮短，但不能再加長。
 export const translationRoom = (text = '') => Math.max(LIMITS.translation, text.length);
 
-// 填這幾句的譯文，空白就是刪掉。restore 用在復原：之前的內容再長也照樣放回去。
-export function setTranslation(p, code, ids, text, restore = false) {
+// 填這幾句的譯文，空白就是刪掉。room 是最多幾個字，沒有指定就看目前的長度。
+export function setTranslation(p, code, ids, text, room) {
   p.translations ??= {};
   const byId = p.translations[code] ??= {};
   const old = ids.map((id) => byId[id]?.text ?? '').reduce((a, b) => (b.length > a.length ? b : a), '');
-  if (!restore && old.length > LIMITS.translation && text.length > old.length) return;
-  const value = restore ? text : text.slice(0, translationRoom(old));
+  const most = room ?? translationRoom(old);
+  if (most > LIMITS.translation && text.length > most) return;
+  const value = text.slice(0, most);
   for (const l of p.lines) {
     if (!ids.includes(l.id)) continue;
     if (value.trim()) byId[l.id] = { text: value, src: l.text }; else delete byId[l.id];

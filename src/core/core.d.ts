@@ -105,7 +105,7 @@ export type TranslationStatus = { total: number; done: number } & Record<Transla
 export function translationStatus(p: Project, code: string): TranslationStatus;
 export function translationRows(groups: readonly Line[][], byId?: Translations[string], together?: ReadonlySet<string>): Line[][];
 export function translationRoom(text?: string): number;
-export function setTranslation(p: Project, code: string, ids: readonly string[], text: string, restore?: boolean): void;
+export function setTranslation(p: Project, code: string, ids: readonly string[], text: string, room?: number): void;
 export function keepTranslation(p: Project, code: string, ids: readonly string[]): void;
 export function toCsv(p: Project, options?: { grouped?: boolean }): string;
 export function applyCsv(p: Project, text: string): CsvResult;
