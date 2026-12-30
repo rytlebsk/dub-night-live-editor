@@ -7,7 +7,11 @@ import TranslationFlags from '../TranslationFlags.vue';
 import TimeField from './TimeField.vue';
 
 const { line } = defineProps<{ line: Line }>();
-onBeforeUnmount(stopEditing);
+let focused = false;
+function focus(code: string) { focused = true; startEditing(code, rowOf(line, code)); }
+function blur() { focused = false; stopEditing(); }
+// 只清自己開始的輸入。點翻譯頁的列也會換掉這裡，那時正在輸入的是那一列
+onBeforeUnmount(() => { if (focused) stopEditing(); });
 
 function type(e: Event) {
   line.text = (e.target as HTMLTextAreaElement).value;
@@ -22,7 +26,7 @@ function type(e: Event) {
     <span>{{ languageName(code) }}翻譯<span v-if="rowOf(line, code).length > 1">合唱 {{ rowOf(line, code).length }} 句一起改</span></span>
     <textarea
       rows="2" :value="entryOf(line, code)?.text ?? ''" :maxlength="roomOf(line, code)" :lang="code" :aria-label="`${languageName(code)}翻譯`" placeholder="（還沒翻譯）"
-      @focus="startEditing(code, rowOf(line, code))" @blur="stopEditing" @input="translate(code, rowOf(line, code), $event)"
+      @focus="focus(code)" @blur="blur" @input="translate(code, rowOf(line, code), $event)"
     />
     <TranslationFlags :lines="rowOf(line, code)" :code="code" />
   </div>

@@ -1039,6 +1039,13 @@ test('翻譯：超過 500 字的舊譯文，選幾個字用輸入法換掉，不
   }
   await cell('l1').click(); await key('Control+Home'); await key('Delete'); await key('Delete'); await key('Escape'); await cell('l1').click(); await key('Control+Home'); await page.keyboard.type('多'); assert.equal((await cell('l1').inputValue()).length, 598);
 });
+test('翻譯：超過 500 字的合唱譯文，只選其中一句後從翻譯頁用輸入法取代，不會少字', async () => {
+  const p = await disk(), old = `${'x'.repeat(599)}Z`; p.translations = { en: Object.fromEntries(['l9', 'l10', 'l11'].map((id) => [id, { text: old, src: '一起唱！' }])) }; await fs.writeFile(projectFile('demo'), JSON.stringify(p));
+  await open(); await tab('翻譯'); await blk('l9').click(); const cdp = await page.context().newCDPSession(page), box = cell('l9'), word = '不怕貓咪'; await box.click(); assert.equal((await on()).length, 3);
+  await key('Control+Home'); for (let n = 0; n < 12; n++) await key('Shift+ArrowRight');
+  for (const text of ['ㄅ', 'ㄅㄨ', 'ㄅㄨˋ', word]) await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length }); await cdp.send('Input.insertText', { text: word });
+  await until(() => box.inputValue(), word + old.slice(12)); await key('Escape'); await save(); for (const id of ['l9', 'l10', 'l11']) assert.equal((await disk()).translations.en[id].text, word + old.slice(12));
+});
 test('翻譯：在檢視欄改英文時，日文的列不合併，也不會跑進篩選', async () => {
   const p = await disk(), tr = (texts) => Object.fromEntries(texts.map((t, i) => [`l${i + 9}`, { text: t, src: '一起唱！' }])); p.translations = { ja: tr(['一', '二', '三']), en: tr(['sing', 'sing', 'sing']) }; await fs.writeFile(projectFile('demo'), JSON.stringify(p));
   await open(); await tab('翻譯'); assert.equal((await shownRows()).length, 11); await blk('l9').click(); const notes = () => insp(page).getByText('合唱 3 句一起改').count(); assert.equal(await notes(), 1);
