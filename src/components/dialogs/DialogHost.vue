@@ -12,11 +12,13 @@ watch(current, async (now) => {
   await nextTick();
   dialog.value?.showModal();
 });
-function done(value: unknown) { result = value; dialog.value?.close(); }
-function closed() {
-  const { resolve } = current.value!;
+function done(value: unknown) { result = value; dialog.value?.close(); finish(); }
+// close 事件會晚一點才到，那時可能已經開了下一個對話框，不能把它收掉
+function closed() { if (!dialog.value?.open) finish(); }
+function finish() {
+  const now = current.value;
   current.value = null;
-  resolve(result);
+  now?.resolve(result);
 }
 </script>
 

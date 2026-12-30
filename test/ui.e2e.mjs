@@ -307,6 +307,11 @@ test('更新：開啟後在背景檢查，說明只當純文字；稍後、略�
   await page.locator('#settings').click(); await dlg('現在檢查更新').click(); await dlg('查看新版').click(); await offered().waitFor(); await dlg('稍後').click();
   s.found = { version: '1.4.2', notes: '' }; await shelf(); await offered('1.4.2').waitFor();
 });
+test('關掉對話框後馬上開下一個，不會被前一個的關閉收掉', async () => {
+  await page.goto(URL_); await page.locator('.card').first().waitFor(); await page.locator('#settings').click(); await dlg('關閉').waitFor();
+  await page.evaluate(() => { [...document.querySelectorAll('#dialog button')].find((b) => b.textContent === '關閉').click(); document.getElementById('settings').click(); });
+  await page.waitForTimeout(200); assert.ok(await page.locator('#autosave').isVisible()); await key('Escape'); await until(() => page.locator('#dialog').evaluate((d) => d.open), false); await page.locator('#settings').click(); await closeDialog();
+});
 test('更新：編輯到一半不跳出來，回到專案清單才問；關掉自動檢查就不連線', async () => {
   const s = await updates(); await open(); await until(() => s.calls.join(), 'auto'); await hidden(offered()); await page.getByRole('button', { name: '← 專案' }).click(); await offered().waitFor(); await dlg('稍後').click();
   await page.locator('#settings').click(); await page.getByLabel('自動檢查更新').uncheck(); await closeDialog(); s.calls.length = 0; await shelf(); await page.waitForTimeout(300); assert.deepEqual(s.calls, []);
