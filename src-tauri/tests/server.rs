@@ -273,6 +273,20 @@ fn 剛更新完還沒確認前_可以看但不能寫() {
 }
 
 #[test]
+fn 視窗按鈕_只接受三個動作_而且要有標頭() {
+    use dnl_core::api::WindowAction::*;
+    let mut s = setup();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+    s.api.window = Box::new({ let seen = seen.clone(); move |a| { seen.lock().unwrap().push(a); a == Maximize } });
+    assert_eq!(s.get("/api/window"), json!({ "maximized": false }));
+    assert_eq!(s.send("POST", "/api/window/maximize", &json!({})).1, json!({ "maximized": true }));
+    for a in ["minimize", "close"] { assert_eq!(s.send("POST", &format!("/api/window/{a}"), &json!({})).0, 200); }
+    for a in ["destroy", "look", ""] { assert_eq!(s.send("POST", &format!("/api/window/{a}"), &json!({})).0, 404); }
+    assert_eq!(s.raw("POST", "dnl.localhost", "/api/window/close", &[], b"").status, 403);
+    assert_eq!(*seen.lock().unwrap(), [Look, Maximize, Minimize, Close]);
+}
+
+#[test]
 fn 紀錄_只有代碼和短雜湊_沒有專案內容() {
     let s = setup();
     let p = s.project();

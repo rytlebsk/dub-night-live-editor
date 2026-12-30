@@ -63,6 +63,9 @@ struct Note { file: PathBuf, hash: String, at: Instant, written: Option<String> 
 
 struct Project { text: String, data: Value, hash: String }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum WindowAction { Look, Minimize, Maximize, Close }
+
 pub struct Api {
     pub projects: PathBuf,
     pub backups: PathBuf,
@@ -76,6 +79,8 @@ pub struct Api {
     pub about: Value,
     pub open_folder: Box<dyn Fn(&Path) + Send + Sync>,
     pub updater: Option<Arc<Updater>>,
+    /// 視窗按鈕：做完動作，回傳視窗現在是不是最大化
+    pub window: Box<dyn Fn(WindowAction) -> bool + Send + Sync>,
     /// 換檔並重開。成功後外殼會關掉這個視窗
     pub install: Box<dyn Fn() -> std::result::Result<(), http::Error> + Send + Sync>,
     /// 畫面第一次開好時呼叫。剛更新完會在這裡等舊版確認，確認後才能寫檔
@@ -95,7 +100,7 @@ impl Api {
         ui: impl Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'static,
         game_running: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Self {
-        Self { projects, backups, ui: Box::new(ui), game_running: Box::new(game_running), auto_backup: Duration::from_secs(600), log, about: json!({}), open_folder: Box::new(|_| {}), updater: None, install: Box::new(|| Err(http::error("not-ready", ""))), on_ready: Box::new(|| {}), may_write: AtomicBool::new(true), notes: Default::default(), queues: Default::default(), writing: Default::default() }
+        Self { projects, backups, ui: Box::new(ui), game_running: Box::new(game_running), auto_backup: Duration::from_secs(600), log, about: json!({}), open_folder: Box::new(|_| {}), updater: None, window: Box::new(|_| false), install: Box::new(|| Err(http::error("not-ready", ""))), on_ready: Box::new(|| {}), may_write: AtomicBool::new(true), notes: Default::default(), queues: Default::default(), writing: Default::default() }
     }
 
     /// 關閉前等手上的寫入做完，最多等 limit。
@@ -168,6 +173,11 @@ impl Api {
             ("POST", ["api", "log"]) => { self.note_events(body(req, 1_000_000)?.get("events").unwrap_or(&Value::Null)); ok(json!({})) }
             ("DELETE", ["api", "log"]) => { self.log.clear()?; ok(json!({})) }
             ("POST", ["api", "log", "open"]) => { fs::create_dir_all(&self.log.dir)?; (self.open_folder)(&self.log.dir); ok(json!({})) }
+            ("GET", ["api", "window"]) => ok(json!({ "maximized": (self.window)(WindowAction::Look) })),
+            ("POST", ["api", "window", action]) => {
+                let action = match *action { "minimize" => WindowAction::Minimize, "maximize" => WindowAction::Maximize, "close" => WindowAction::Close, _ => return fail(404, "not-found", "沒有這個位址") };
+                ok(json!({ "maximized": (self.window)(action) }))
+            }
             ("POST", ["api", "ready"]) => { (self.on_ready)(); ok(json!({})) }
             (_, ["api", "update", rest @ ..]) if rest.len() <= 1 => self.update(method, rest.first().copied().unwrap_or(""), req),
             ("GET", ["api", "projects"]) => ok(self.list()),

@@ -4,6 +4,7 @@ import DialogHost from './components/dialogs/DialogHost.vue';
 import EditorView from './components/EditorView.vue';
 import ShelfView from './components/ShelfView.vue';
 import ToastList from './components/ToastList.vue';
+import WindowButtons from './components/WindowButtons.vue';
 import { dirty, state, view } from './state/editor';
 import { api } from './lib/api';
 import { openProject, showShelf } from './state/session';
@@ -22,8 +23,12 @@ onMounted(async () => {
 </script>
 
 <template>
-  <ShelfView v-if="view === 'shelf'" />
-  <EditorView v-else-if="view === 'editor'" />
+  <EditorView v-if="view === 'editor'" />
+  <template v-else>
+    <header class="bar plain">Dub Night Live 編輯器</header>
+    <ShelfView v-if="view === 'shelf'" />
+  </template>
   <DialogHost />
   <ToastList />
+  <WindowButtons />
 </template>

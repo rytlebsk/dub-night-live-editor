@@ -11,6 +11,7 @@ export interface Backup { name: string; editedAt: number; title: string; lines: 
 export interface About { version: string; windows: string; webview2: string; update?: { outcome: 'done' | 'failed'; version: string } }
 export interface Release { version: string; notes: string }
 export interface UpdateProgress { stage: 'idle' | 'downloading' | 'ready' | 'installing' | 'failed'; received: number; total: number; message?: string }
+export type WindowAction = 'minimize' | 'maximize' | 'close';
 export interface Stored { project: Project; hash: string }
 
 export class ApiError extends Error {
@@ -38,6 +39,8 @@ export const thumbUrl = (id: string) => `${at(id)}/thumb`;
 
 export const api = {
   about: () => request<About>('GET', '/api/about'),
+  window: () => request<{ maximized: boolean }>('GET', '/api/window'),
+  pressWindow: (action: WindowAction) => request<{ maximized: boolean }>('POST', `/api/window/${action}`),
   ready: () => request<void>('POST', '/api/ready'),
   checkUpdate: (auto: boolean) => request<{ supported: boolean; found: Release | null }>('POST', '/api/update/check', { auto }),
   updateLater: () => request<void>('POST', '/api/update/later'),

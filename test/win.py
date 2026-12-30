@@ -1,5 +1,5 @@
 """把 exe 開在另一個看不見的 Windows 桌面上：視窗是真的，但不會出現在使用者眼前，也不會搶焦點。"""
-import ctypes as C, os, subprocess, time
+import ctypes as C, os, subprocess, threading, time
 from ctypes import wintypes as W
 
 u, k = C.WinDLL('user32', use_last_error=True), C.WinDLL('kernel32', use_last_error=True)
@@ -12,6 +12,9 @@ u.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
 u.GetWindowRect.argtypes = [W.HWND, C.POINTER(W.RECT)]
 u.SetWindowPos.argtypes = [W.HWND, W.HWND, C.c_int, C.c_int, C.c_int, C.c_int, W.UINT]
 u.IsWindowVisible.argtypes = u.IsIconic.argtypes = u.IsZoomed.argtypes = [W.HWND]
+u.GetClientRect.argtypes = [W.HWND, C.POINTER(W.RECT)]
+u.ClientToScreen.argtypes = [W.HWND, C.POINTER(W.POINT)]
+u.SystemParametersInfoW.argtypes = [W.UINT, W.UINT, C.c_void_p, W.UINT]
 k.OpenProcess.restype = W.HANDLE
 k.WaitForSingleObject.argtypes = [W.HANDLE, W.DWORD]
 k.GetExitCodeProcess.argtypes = [W.HANDLE, C.POINTER(W.DWORD)]
@@ -70,6 +73,24 @@ def texts(h):
     u.EnumChildWindows(h, PROC(each), 0)
     return ' | '.join(out)
 def rect(h): r = W.RECT(); u.GetWindowRect(h, C.byref(r)); return r.left, r.top, r.right - r.left, r.bottom - r.top
+def client(h):
+    r, p = W.RECT(), W.POINT(); u.GetClientRect(h, C.byref(r)); u.ClientToScreen(h, C.byref(p)); return p.x, p.y, r.right, r.bottom
+def work_area(): r = W.RECT(); u.SystemParametersInfoW(0x30, 0, C.byref(r), 0); return r.left, r.top, r.right - r.left, r.bottom - r.top
+def drag_areas(h):
+    """WebView2 替每塊 app-region: drag 蓋一個原生小視窗，沒有蓋到的地方就不能拖"""
+    out, tall = [], client(h)[3]
+    def each(c, _):
+        n = C.create_unicode_buffer(256); u.GetClassNameW(W.HWND(c), n, 256)
+        if n.value == 'Chrome_WidgetWin_0' and rect(c)[3] < tall: out.append((c, rect(c)))
+        return True
+    u.EnumChildWindows(h, PROC(each), 0)
+    return out
+class GUI(C.Structure): _fields_ = [('cb', W.DWORD), ('flags', W.DWORD), ('h', W.HWND * 6), ('caret', W.RECT)]
+def in_menu(h):
+    g = GUI(); g.cb = C.sizeof(g)
+    def ask(): u.SetThreadDesktop(W.HANDLE(desktop)); u.GetGUIThreadInfo(u.GetWindowThreadProcessId(W.HWND(h), None), C.byref(g))
+    t = threading.Thread(target=ask); t.start(); t.join()  # 只能查同一個桌面的視窗
+    return bool(g.flags & 0x1C)
 def place(h, x, y, w, height):
     if u.IsZoomed(h): u.ShowWindow(W.HWND(h), 9)
     u.SetWindowPos(h, None, x, y, w, height, 0x14); time.sleep(0.3)

@@ -312,6 +312,46 @@ test('關掉對話框後馬上開下一個，不會被前一個的關閉收掉',
   await page.evaluate(() => { [...document.querySelectorAll('#dialog button')].find((b) => b.textContent === '關閉').click(); document.getElementById('settings').click(); });
   await page.waitForTimeout(200); assert.ok(await page.locator('#autosave').isVisible()); await key('Escape'); await until(() => page.locator('#dialog').evaluate((d) => d.open), false); await page.locator('#settings').click(); await closeDialog();
 });
+/* ---------- 視窗按鈕 ---------- */
+const winButton = (name) => page.locator('#window-buttons').getByRole('button', { name, exact: true });
+const windowCalls = async (state = { maximized: false }) => {
+  const calls = [];
+  await page.route('**/api/window{,/**}', (r) => { const what = r.request().url().split('/api/window')[1].slice(1); if (what) calls.push(what); if (what === 'maximize') state.maximized = !state.maximized; return r.fulfill({ json: state }); });
+  return calls;
+};
+const region = (sel) => page.locator(sel).first().evaluate((el) => getComputedStyle(el).getPropertyValue('app-region') || getComputedStyle(el).getPropertyValue('-webkit-app-region'));
+test('視窗按鈕：清單、編輯、讀取失敗、對話框開著時都按得到，貼齊右上角', async () => {
+  const calls = await windowCalls(); const all = async () => { calls.length = 0; for (const n of ['最小化視窗', '最大化視窗', '還原視窗', '關閉視窗']) await winButton(n).click(); await until(() => calls.join(), 'minimize,maximize,maximize,close'); };
+  const corner = async () => { const r = await winButton('關閉視窗').boundingBox(); assert.deepEqual([r.x + r.width, r.y], [page.viewportSize().width, 0]); };
+  await page.goto(URL_); await page.locator('.card').first().waitFor(); await all(); await corner();
+  await page.setViewportSize({ width: 640, height: 480 }); await corner(); assert.ok(await page.locator('#shelf').evaluate((el) => el.scrollHeight > el.clientHeight)); // 清單自己捲，不擠到按鈕
+  await page.locator('#settings').click(); await all(); await corner(); assert.ok(await page.locator('#dialog').evaluate((d) => d.open)); await key('Escape'); await all();
+  await page.setViewportSize({ width: 1500, height: 900 }); await open(); await all(); await corner();
+  await key('Control+,'); await dlg('關閉').waitFor(); assert.ok(await page.evaluate(() => !document.activeElement.closest('#window-buttons'))); await all(); await corner(); await closeDialog(); await all();
+  await page.route('**/api/projects', (r) => r.fulfill({ status: 500, json: { message: '壞了' } })); await page.goto('about:blank'); await page.goto(URL_); await page.getByText('無法讀取專案').waitFor(); await all();
+  await page.unroute('**/api/projects'); let go; await page.route('**/api/projects', (r) => { go = () => r.continue(); }); await page.goto('about:blank'); await page.goto(URL_); await until(() => !!go, true); await all(); go(); await page.locator('.card').first().waitFor();
+});
+test('視窗按鈕：和存檔有距離，窄視窗不重疊；Tab 不會停在上面；失去焦點時變淡', async () => {
+  await windowCalls(); await open();
+  for (const width of [1500, 900, 721, 720, 640]) {
+    await page.setViewportSize({ width, height: 700 }); await page.waitForTimeout(100); const w = await page.locator('#window-buttons').boundingBox();
+    for (const r of await page.locator('.bar > button, .bar > .menu, .bar > h1').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().right))) assert.ok(r <= w.x - 16, `${width} ${r} ${w.x}`);
+  }
+  await page.locator('#pane').first().waitFor(); assert.equal(await page.evaluate(() => { document.getElementById('dock').scrollTop = 300; return document.getElementById('dock').scrollTop > 0 && document.querySelector('.bar').getBoundingClientRect().top; }), 0); // 單欄時頂列不會捲走
+  await page.setViewportSize({ width: 1500, height: 900 }); await key('Control+,'); for (let i = 0; i < 12; i++) { await key('Tab'); assert.ok(await page.evaluate(() => !document.activeElement.closest('#window-buttons'))); } await closeDialog();
+  const color = () => winButton('關閉視窗').evaluate((el) => getComputedStyle(el).color); const was = await color(); await page.evaluate(() => dispatchEvent(new Event('blur'))); await until(async () => await color() !== was, true); await page.evaluate(() => dispatchEvent(new Event('focus'))); await until(color, was);
+});
+test('頂列：空白處和標題可以拖曳視窗，按鈕、選單和對話框不行；選單開著時點頂列會關掉', async () => {
+  await windowCalls(); await open(); const drags = async (want) => { for (const [sel, v] of Object.entries(want)) assert.equal(await region(sel), v, sel); };
+  await drags({ '.bar': 'drag', '#save': 'no-drag', '#undo': 'no-drag', '#window-buttons': 'no-drag' });
+  for (const height of [900, 480]) { // 對話框開著時另有一條可以拖的，而且不會蓋到對話框
+    await page.setViewportSize({ width: 1000, height }); await key('Control+,'); await drags({ '.drag-strip': 'drag' }); const s = await page.locator('.drag-strip').boundingBox(), d = await page.locator('#dialog').boundingBox(), w = await page.locator('#window-buttons').boundingBox();
+    assert.ok(s.y + s.height <= d.y && s.x + s.width <= w.x && s.width > 800, JSON.stringify([s, d, w])); await closeDialog(); await until(() => page.locator('.drag-strip').count(), 0);
+  }
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await page.locator('#layout').click(); await drags({ '.bar': 'no-drag' }); await page.locator('#title').click(); await hidden(page.locator('.menu-list')); await drags({ '.bar': 'drag' });
+  await page.getByRole('button', { name: '← 專案' }).click(); await page.locator('.card').first().waitFor(); await drags({ '.bar': 'drag' });
+});
 test('更新：編輯到一半不跳出來，回到專案清單才問；關掉自動檢查就不連線', async () => {
   const s = await updates(); await open(); await until(() => s.calls.join(), 'auto'); await hidden(offered()); await page.getByRole('button', { name: '← 專案' }).click(); await offered().waitFor(); await dlg('稍後').click();
   await page.locator('#settings').click(); await page.getByLabel('自動檢查更新').uncheck(); await closeDialog(); s.calls.length = 0; await shelf(); await page.waitForTimeout(300); assert.deepEqual(s.calls, []);
@@ -357,7 +397,7 @@ test('新增台詞後直接輸入文字：開和關 × 按 N、按鈕、點兩�
 test('只有輸入框能反白：其他文字拖曳、點兩下、Ctrl+A 都選不到，圖片拖不走', async () => {
   const picked = () => page.evaluate(() => String(getSelection())), sweep = async (loc) => { const b = await loc.boundingBox(); assert.ok(b); await page.mouse.move(b.x + 1, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x + b.width - 1, b.y + b.height / 2 + 1, { steps: 4 }); await page.mouse.up(); assert.equal(await picked(), ''); };
   const never = async (loc) => { await sweep(loc); await loc.dblclick(); assert.equal(await picked(), ''); await loc.click({ clickCount: 3 }); assert.equal(await picked(), ''); };
-  await page.goto(URL_); await page.locator('.card').first().waitFor(); await never(page.locator('#shelf h1')); await never(page.locator('#shelf > p').first()); await key('Control+a'); assert.equal(await picked(), '');
+  await page.goto(URL_); await page.locator('.card').first().waitFor(); await never(page.locator('#shelf h1')); await never(page.locator('#shelf .page > p').first()); await key('Control+a'); assert.equal(await picked(), '');
   await open(); await page.waitForTimeout(400); await blk('l1').click();
   for (const s of ['#title', '#save-state', '#clock', '#caption', '.row .who', '#inspector h2', '.dock-title', '.lane .hd']) { const loc = page.locator(s).first(); if ((await loc.boundingBox())?.height) await never(loc); }
   await blk('l1').click(); await key('Delete'); await sweep(page.locator('#toasts div').last()); await key('Control+z');

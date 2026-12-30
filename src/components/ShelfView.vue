@@ -5,7 +5,7 @@ import ProjectCard from './ProjectCard.vue';
 </script>
 
 <template>
-  <main id="shelf">
+  <main id="shelf"><div class="page">
     <button v-if="shelf" id="settings" class="quiet" @click="showSettings()">設定</button>
     <template v-if="shelf && 'error' in shelf">
       <h1>無法讀取專案</h1>
@@ -21,5 +21,5 @@ import ProjectCard from './ProjectCard.vue';
       </div>
       <div v-else class="empty">還沒有專案。請先在遊戲裡用影片建立一個，再回到這裡編輯。</div>
     </template>
-  </main>
+  </div></main>
 </template>

@@ -2,7 +2,7 @@
 // 畫面是 tauri.conf.json 的 frontendDist，編譯時包進執行檔；外殼不認得裡面的內容。
 #![windows_subsystem = "windows"]
 
-use dnl_core::{api::{Api, Request}, handover, log::Log, update::{Updater, RELEASES}};
+use dnl_core::{api::{Api, Request, WindowAction}, handover, log::Log, update::{Updater, RELEASES}};
 use std::collections::{HashMap, HashSet};
 use std::path::{absolute, Path, PathBuf};
 use std::ptr::null;
@@ -97,6 +97,19 @@ fn close(window: WebviewWindow, api: Arc<Api>, title: String) {
     let _ = window.destroy();
 }
 
+/// 畫面上的視窗按鈕。關閉會觸發 CloseRequested，和 Alt+F4、工作列走同一個流程。
+fn press(app: &AppHandle, action: WindowAction) -> bool {
+    let Some(w) = app.get_webview_window("main") else { return false };
+    let maximized = w.is_maximized().unwrap_or(false);
+    let _ = match action {
+        WindowAction::Look => return maximized,
+        WindowAction::Minimize => w.minimize(),
+        WindowAction::Maximize => if maximized { w.unmaximize() } else { w.maximize() },
+        WindowAction::Close => w.close(),
+    };
+    w.is_maximized().unwrap_or(false)
+}
+
 fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -189,6 +202,7 @@ fn main() {
                 move || updater.install(handover::begin).map(|_| hand_over(app.clone()))
             });
             api.updater = Some(updater);
+            api.window = Box::new({ let app = app.handle().clone(); move |action| press(&app, action) });
             api.open_folder = Box::new(|dir: &Path| shell_open(&dir.to_string_lossy()));
             let api = Arc::new(api);
             app.manage(api.clone());
@@ -197,6 +211,7 @@ fn main() {
                 .title(&title)
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(640.0, 480.0)
+                .decorations(false) // 標題列由畫面自己畫；陰影、四邊調整大小和貼齊仍由系統處理
                 .prevent_overflow()
                 .center()
                 .visible(false) // 等位置還原好再出現

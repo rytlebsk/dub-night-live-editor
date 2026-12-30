@@ -2,13 +2,13 @@
 :root {
   color-scheme: dark;
   --bg: #16181b; --panel: #1e2125; --raise: #292d32; --line: #363b41; --text: #eceef0; --dim: #a3aab2;
-  --fail: #ff8f85; --warn: #f0bd6a; --head: 132px;
+  --fail: #ff8f85; --warn: #f0bd6a; --head: 132px; --bar: 50px; --window-buttons: 138px; --dialog-max: min(86vh, 100vh - 2 * var(--bar));
   --mono: "Cascadia Mono", Consolas, monospace;
   font: 14px/1.5 "Noto Sans TC", "Microsoft JhengHei UI", system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); }
+html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); color: var(--text); }
 /* 只有文字輸入框能反白 */
 body, dialog { user-select: none; } /* 瀏覽器預設讓對話框可以反白，要另外寫 */
 input, textarea { user-select: text; }
@@ -32,10 +32,12 @@ textarea { resize: vertical; width: 100%; }
 .num, output { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 label.check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 
-#shelf { max-width: 1040px; margin: 0 auto; padding: 40px 24px; }
+#app { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+#shelf { overflow: auto; }
+#shelf .page { max-width: 1040px; margin: 0 auto; padding: 16px 24px 40px; }
 #shelf #settings { float: right; }
 #shelf h1 { font-size: 24px; }
-#shelf > p { color: var(--dim); margin: 6px 0 24px; overflow-wrap: anywhere; }
+#shelf .page > p { color: var(--dim); margin: 6px 0 24px; overflow-wrap: anywhere; }
 #shelf .note { color: var(--warn); }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
 .card { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; text-align: left; padding: 0; overflow: hidden; white-space: normal; background: var(--panel); border-radius: 10px; }
@@ -46,8 +48,19 @@ label.check { display: inline-flex; align-items: center; gap: 6px; cursor: point
 .dots { display: flex; gap: 4px; height: 10px; }
 .dots i { width: 10px; height: 10px; border-radius: 50%; }
 
-#editor { height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-.bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+#editor { grid-row: 1 / -1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.bar { display: flex; align-items: center; gap: 8px; min-height: var(--bar); padding: 8px calc(var(--window-buttons) + 20px) 8px 12px; border-bottom: 1px solid var(--line); }
+/* 頂列代替 Windows 的標題列：空白處和文字可以拖曳視窗，能操作的東西不行。選單開著時先不拖，點頂列才關得掉選單 */
+.bar { app-region: drag; }
+.bar :is(button, input, select, .menu-list), .bar:has([aria-expanded=true]), #window-buttons { app-region: no-drag; }
+.drag-strip { position: fixed; inset: 0 var(--window-buttons) auto 0; height: var(--bar); app-region: drag; }
+.bar.plain { padding-left: 24px; border-color: transparent; color: var(--dim); font-size: 13px; }
+#window-buttons { position: fixed; top: 0; right: 0; z-index: 40; display: flex; height: calc(var(--bar) - 1px); }
+#window-buttons button { width: calc(var(--window-buttons) / 3); padding: 0; border: 0; border-radius: 0; background: none; cursor: default; }
+#window-buttons button:hover { background: var(--raise); }
+#window-buttons .close:hover { background: #c42b1c; color: #fff; }
+#window-buttons svg { width: 10px; height: 10px; display: block; margin: auto; fill: none; stroke: currentColor; overflow: visible; }
+#window-buttons.inactive button:not(:hover) { color: #6f767e; }
 .bar h1 { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 #save-state { color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 6em; }
 /* 面板：位置由 lib/layout.ts 算出，overflow 用 clip 才不會被 scrollIntoView 捲動 */
@@ -154,14 +167,14 @@ input[type=color] { width: 32px; height: 30px; padding: 2px; background: var(--r
 #head { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--text); z-index: 7; pointer-events: none; }
 #snapline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--dim); z-index: 3; pointer-events: none; }
 
-dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 20px; width: min(520px, calc(100vw - 32px)); max-height: 86vh; overflow: auto; }
+dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 20px; width: min(520px, calc(100vw - 32px)); max-height: var(--dialog-max); overflow: auto; }
 dialog::backdrop { background: #000a; }
 dialog h2 { font-size: 17px; margin-bottom: 12px; }
 dialog p { margin-bottom: 12px; }
 dialog .end { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 /* 設定：大小固定，只有內容捲動 */
 dialog:has(.settings) { width: min(640px, calc(100vw - 32px)); }
-.settings { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; height: min(600px, calc(86vh - 42px)); }
+.settings { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; height: min(600px, calc(var(--dialog-max) - 42px)); }
 .settings .tabs { padding: 0; }
 #settings-page { overflow: auto; padding: 14px 8px 4px 2px; }
 .option { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -207,7 +220,7 @@ dialog dl.keys .clash { grid-column: 1 / -1; flex-wrap: wrap; padding: 8px 10px;
 @container (max-width: 360px) { .row:not(.translation) { grid-template-columns: 68px 58px minmax(0, 1fr); gap: 4px; } }
 @media (max-width: 720px) {
   :root { --head: 84px; }
-  #editor { height: auto; grid-template-rows: auto auto; }
+  #dock { overflow: auto; }
   .bar { flex-wrap: wrap; } .bar h1 { order: 9; flex-basis: 100%; }
   .dock-title { display: none; } .screen { aspect-ratio: 16/9; } #pane { max-height: 60vh; }
   .panel { border-left: 1px solid var(--line); } #inspector { border-top: 1px solid var(--line); } .timeline { height: 320px; border-top: 1px solid var(--line); }

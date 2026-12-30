@@ -169,10 +169,38 @@ try:
     start().wait(15); time.sleep(0.5)
     ok('縮小時再開一次會還原視窗', bool(mini) and not win.u.IsIconic(mini[0]))
 
-    # 未存時關閉
+    # 標題列融合進介面：拖曳和點兩下是系統做的，所以直接送滑鼠訊息給系統
     h = app.main()
-    win.close(h); box = app.box()
-    ok('未存（頭像）時關閉會問', box and '有還沒存的修改' in box[1], box and box[1])
+    style = win.u.GetWindowLongW(win.W.HWND(h), -16)
+    ok('保留系統的邊框、選單、縮放和最大化樣式', style & 0xCF0000 == 0xCF0000, hex(style & 0xffffffff))
+    ok('陰影和四邊調整大小：左右下有看不見的邊，上緣沒有', (lambda r, c: c[1] == r[1] and c[0] > r[0] and c[2] < r[2] and c[3] < r[3])(win.rect(h), win.client(h)), [win.rect(h), win.client(h)])
+    def area(sel):
+        s = page.js('devicePixelRatio'); x, y = page.js(f"(r=>[r.x+r.width/2,r.y+r.height/2])(document.querySelector('{sel}').getBoundingClientRect())")
+        cx, cy, *_ = win.client(h); X, Y = int(cx + x * s), int(cy + y * s)
+        return next(((k, Y << 16 | X) for k, (a, b, w, t) in win.drag_areas(h) if a <= X < a + w and b <= Y < b + t), None)
+    def double(sel):
+        k, at = area(sel)
+        for m in (0xA1, 0xA2, 0xA3, 0xA2): win.u.PostMessageW(k, m, 2, at); time.sleep(0.05)
+    middle = "document.querySelector('#window-buttons button:nth-child(2)')"
+    def toggles(name, act):
+        was = win.rect(h); act(); big = until(lambda: win.u.IsZoomed(h), 3); shown = page.until(f"{middle}.title==='還原'", 3); work = win.client(h) == win.work_area()
+        act(); back = until(lambda: not win.u.IsZoomed(h), 3); ok(name, big and shown and work and back and win.rect(h) == was and page.until(f"{middle}.title==='最大化'", 3), [big, shown, work, back, was, win.rect(h)])
+    toggles('最大化按鈕：貼齊工作區、圖示跟著變、還原回原本大小', lambda: page.click(middle))
+    toggles('點兩下標題', lambda: double('#title'))
+    ok('存檔和視窗按鈕上不能拖', not area('#save') and not area('#window-buttons .close'))
+    page.click("document.getElementById('settings')"); page.until("document.getElementById('dialog').open", 5); time.sleep(0.5)
+    toggles('對話框開著時也能點兩下頂列', lambda: double('#title'))
+    toggles('對話框開著時也能按最大化', lambda: page.click(middle))
+    ok('對話框本身不能拖', not area('#dialog h2'))
+    page.click(btn('關閉')); page.until("!document.getElementById('dialog').open", 5); time.sleep(0.3)
+    # 右鍵選單在看不見的桌面上叫不出來（有原生標題列的視窗也一樣），要用人手確認
+    win.u.PostMessageW(h, 0x112, 0xF100, 32); shown = until(lambda: win.in_menu(h), 3); win.u.PostMessageW(h, 0x1F, 0, 0)  # WM_CANCELMODE
+    ok('Alt+空白鍵有系統選單', shown and until(lambda: not win.in_menu(h), 3))
+    page.click("document.querySelector('#window-buttons button')"); ok('最小化按鈕', until(lambda: win.u.IsIconic(h), 3)); win.u.ShowWindow(win.W.HWND(h), 9); time.sleep(0.5)
+
+    # 未存時關閉
+    page.click("document.querySelector('#window-buttons .close')"); box = app.box()
+    ok('未存（頭像）時按關閉會問', box and '有還沒存的修改' in box[1], box and box[1])
     win.press(box[0], 7); time.sleep(1)
     ok('按「否」就不關', app.wait(0) is None and page.js('1+1') == 2)
     page.key('s', 'KeyS', 83, ctrl=True)
@@ -188,6 +216,11 @@ try:
     port = free(); app = start(port); page = Page(port); pids = {p.pid for p in family(app.pid)}
     page.until("document.querySelectorAll('.card').length===2")
     ok('記得視窗位置大小', win.rect(app.main()) == size, f'{size} {win.rect(app.main())}')
+    win.close(app.main()); gone(app, pids); steady = [size]
+    for i in range(3):  # 每次開關都不能變大或變小
+        port = free(); app = start(port); page = Page(port); page.until("document.querySelectorAll('.card').length===2"); steady.append(win.rect(app.main()))
+        if i < 2: win.close(app.main()); app.wait(12)
+    ok('重複開關後大小不變', len(set(steady)) == 1, steady); pids = {p.pid for p in family(app.pid)}
     page.js("location.hash='big-video'"); time.sleep(1)
     page.until("document.getElementById('video')?.readyState>=1", 20)
     ok('重開後記得設定', settings(lambda: page.js("document.getElementById('autosave').value")) == '10')
