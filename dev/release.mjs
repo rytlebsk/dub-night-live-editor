@@ -10,7 +10,7 @@ const { name, version } = JSON.parse(await fs.readFile(path.join(root, 'package.
 const dist = path.join(root, 'dist'), folder = `${name}-${version}`, out = path.join(dist, folder), zip = path.join(dist, `${folder}-win-x64.zip`);
 const exe = path.join(root, 'src-tauri/target/release', `${NAME}.exe`), bytes = await fs.readFile(exe), user = os.userInfo().username.toLowerCase();
 if (['latin1', 'utf16le'].some((e) => bytes.toString('latin1').toLowerCase().includes(Buffer.from(user, e).toString('latin1')))) throw new Error('exe 裡有使用者名稱，不打包。請用 npm run build 重新編譯。');
-if (bytes.includes('dnl-update-test-build')) throw new Error('這是測試更新用的 exe，裡面是測試公鑰，不打包。請用 npm run build 重新編譯。');
+if (bytes.includes('dnl-update-test-build')) throw new Error('這是測試更新用的 exe，來源、公鑰或版本號不是正式的，不打包。請用 npm run build 重新編譯。');
 const key = (await fs.readFile(path.join(root, 'src-tauri/update-key.pub'), 'utf8')).trim();
 if (key && !bytes.includes(key)) throw new Error('exe 裡的公鑰和 src-tauri/update-key.pub 不同，不打包。請用 npm run build 重新編譯。');
 await fs.rm(out, { recursive: true, force: true });

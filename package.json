@@ -14,7 +14,8 @@
     "test": "npm run build:ui && node --test test/core.test.js test/server.test.js && cargo test --manifest-path src-tauri/Cargo.toml -j 8",
     "test:ui": "npm run build:ui && node test/run-ui.mjs",
     "test:app": "python -X utf8 test/app.py",
-    "test:update": "python -X utf8 test/update.py"
+    "test:update": "python -X utf8 test/update.py",
+    "test:live": "python -X utf8 test/live.py"
   },
   "dependencies": {
     "vue": "^3.5.48"

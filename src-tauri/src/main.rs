@@ -26,10 +26,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 const GAME: &str = "Dub Night Live.exe";
 
-/// 更新的來源和公鑰。測試版在編譯時換成本機的來源和測試金鑰，並在程式裡留下記號，dev/release.mjs 看到就不打包。
+/// 更新的來源和公鑰。測試版在編譯時換掉來源、金鑰或版本號，並在程式裡留下記號，dev/release.mjs 看到就不打包。
 const UPDATE_BASE: &str = match option_env!("DNL_UPDATE_BASE") { Some(base) => base, None => RELEASES };
 const UPDATE_KEY: &str = match option_env!("DNL_UPDATE_KEY") { Some(key) => key, None => include_str!("../update-key.pub") };
-const BUILD: &str = if option_env!("DNL_UPDATE_BASE").is_some() || option_env!("DNL_UPDATE_KEY").is_some() { "dnl-update-test-build" } else { "release" };
+const BUILD: &str = if option_env!("DNL_UPDATE_BASE").is_some() || option_env!("DNL_UPDATE_KEY").is_some() || option_env!("DNL_VERSION").is_some() { "dnl-update-test-build" } else { "release" };
 
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
