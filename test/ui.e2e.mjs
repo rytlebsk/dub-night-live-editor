@@ -805,9 +805,9 @@ test('角色：改名、顏色、排序、新增上限、刪除與轉移', async
   await page.getByRole('button', { name: '往下移' }).first().click(); assert.equal(await cast.nth(1).getByLabel('角色名稱').inputValue(), '桃子');
   assert.ok(await cast.nth(1).evaluate((el) => el.contains(document.activeElement) && document.activeElement.textContent === '↓'));
   await cast.nth(1).getByRole('button', { name: '4 句' }).click(); assert.equal((await on()).length, 4);
-  for (let n = 0; n < 5; n++) await page.getByRole('button', { name: '新增角色' }).click();
-  assert.ok(await page.getByRole('button', { name: '最多 8 個角色' }).isDisabled());
-  await cast.last().getByRole('button', { name: '刪除' }).click(); assert.equal(await cast.count(), 7);
+  for (let n = 0; n < 13; n++) await page.getByRole('button', { name: '新增角色' }).click();
+  assert.ok(await page.getByRole('button', { name: '最多 16 個角色' }).isDisabled()); assert.equal(new Set(await page.locator('.lane[data-char] .hd i').evaluateAll((els) => els.map((e) => getComputedStyle(e).backgroundColor))).size, 16);
+  await cast.last().getByRole('button', { name: '刪除' }).click(); assert.equal(await cast.count(), 15);
   await cast.nth(1).getByRole('button', { name: '刪除' }).click(); await page.locator('#dialog').getByLabel('台詞改給').selectOption('c3'); await dlg('轉移台詞並刪除角色').click();
   await until(() => laneOf('l1'), 'c3'); assert.equal(await count(), 11);
   await cast.first().getByRole('button', { name: '刪除' }).click(); await dlg('連台詞一起刪除').click(); await until(count, 7);

@@ -243,6 +243,13 @@ test('CSV：合唱裡各自填不同內容時不互相覆蓋', () => {
   assert.ok(core.applyCsv(p, 'id,備註\na1,2').error);
 });
 
+test('角色顏色：16 個都不同，分得開，上面的字看得清楚', () => {
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const light = (c) => { const [r, g, b] = c.map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const all = core.CAST_COLORS.map(rgb), ink = light(rgb('#101113'));
+  assert.equal(all.length, core.LIMITS.characters);
+  for (const [i, a] of all.entries()) { assert.ok((light(a) + 0.05) / (ink + 0.05) > 4.5, core.CAST_COLORS[i]); for (const [j, b] of all.entries()) if (j < i) assert.ok(Math.hypot(...a.map((v, k) => v - b[k])) > 45, `${core.CAST_COLORS[i]} ${core.CAST_COLORS[j]}`); }
+});
 test('自訂標籤', () => {
   assert.equal(core.cleanTag('#雲原神'), '雲原神');
   assert.equal(core.cleanTag('  Genshin Impact '), 'genshin-impact');

@@ -2,10 +2,12 @@
 
 export const LIMITS = {
   title: 120, description: 500, characterName: 60, lineText: 300, translation: 500,
-  characters: 8, lines: 200, tags: 5, customTags: 5, fx: 6, minLineMs: 100, shortLineMs: 400,
+  characters: 16, lines: 200, tags: 5, customTags: 5, fx: 6, minLineMs: 100, shortLineMs: 400,
 };
 
-export const CAST_COLORS = ['#ffd76a', '#ff4fa3', '#35e0ff', '#b98cff', '#4ade80', '#ff9f43', '#f87171', '#94a3b8'];
+export const CAST_COLORS = [
+  '#ffd76a', '#ff4fa3', '#35e0ff', '#b98cff', '#4ade80', '#ff9f43', '#f87171', '#94a3b8',
+  '#5b8cff', '#d4f05a', '#ffc2e2', '#2fb39a', '#b98a5e', '#f5f0e1', '#e26bf2', '#8aa83a'];
 
 export const TAGS = {
   'tv-shows': '電視節目', movies: '電影', cartoons: '卡通', anime: '動畫', youtubers: 'YouTuber',
