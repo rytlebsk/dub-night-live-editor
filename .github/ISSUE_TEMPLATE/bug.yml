@@ -1,0 +1,37 @@
+name: 問題回報（Bug report）
+description: 編輯器出錯，或和說明不一樣。中文、英文都可以。
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 發生什麼事？
+      description: What happened? 寫下看到的結果，以及原本以為會怎樣。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 怎麼做會發生？
+      description: Steps to reproduce. 如果只發生過一次，寫當時在做什麼就好。
+      placeholder: |
+        1. 打開一個專案
+        2. 按…
+        3. …
+  - type: input
+    id: version
+    attributes:
+      label: 編輯器版本
+      description: 在「設定」→「問題回報」可以看到。
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: 系統
+      placeholder: Windows 10.0.19045，WebView2 131.0
+  - type: textarea
+    id: log
+    attributes:
+      label: 紀錄（可以不附）
+      description: 在「設定」→「問題回報」→「匯出紀錄」取得，拖進這裡就會附上。送出前請自己看過。這裡的內容所有人都看得到。
