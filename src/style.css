@@ -10,10 +10,12 @@
 /* 同一個字在各種語言的寫法不同，所以依介面的語言（html 的 lang）選 Windows 內建的字型 */
 :root:not(:lang(zh)) { --font: "Segoe UI", system-ui, sans-serif; }
 :root:lang(zh-CN) { --font: "Microsoft YaHei UI", system-ui, sans-serif; }
-:root:lang(ja) { --font: "Yu Gothic UI", "Meiryo UI", system-ui, sans-serif; }
+:root:lang(ja) { --font: "Noto Sans JP", Meiryo, "Yu Gothic UI", system-ui, sans-serif; }
 :root:lang(ko) { --font: "Malgun Gothic", system-ui, sans-serif; }
 :root:not(:lang(zh-TW)) { --mono: "Cascadia Mono", Consolas, var(--font), monospace; }
 :root:lang(ko) body { word-break: keep-all; overflow-wrap: anywhere; } /* 韓文在空格換行 */
+/* 使用者自己的內容用固定的字型，不跟著介面語言（見 lib/own.ts）。繁體中文介面的字型排最前面，沒有的字才往後找 */
+:root { --own: "Noto Sans TC", "Noto Sans JP", "Noto Sans KR", "Noto Sans SC", "Noto Sans", "Microsoft JhengHei UI", "Malgun Gothic", "Microsoft YaHei UI", system-ui, sans-serif; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); color: var(--text); }
@@ -25,6 +27,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button, select, input:not([type]), input[type=text], textarea {
   background: var(--raise); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; min-width: 0;
 }
+.own { font-family: var(--own); word-break: normal; } .own:not(textarea) { overflow-wrap: normal; } .own::placeholder { font-family: var(--font); }
 button { cursor: pointer; white-space: nowrap; }
 button:hover:not(:disabled) { border-color: var(--dim); }
 button:disabled { opacity: .4; cursor: default; }
@@ -121,7 +124,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; cursor: point
 .translation .flags { grid-column: 3 / -1; justify-content: flex-end; }
 .flags { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 12px; color: var(--warn); }
 .flags button { font-size: 12px; padding: 1px 8px; color: var(--text); }
-.tools select { font-size: 13px; padding: 3px 6px; max-width: 100%; } .tools select.add { width: 8em; } :root:not(:lang(zh), :lang(ja), :lang(ko)) .tools select.add { width: 13em; }
+.tools select { font-size: 13px; padding: 3px 6px; max-width: 100%; } .tools select.add { width: 8em; } :root:lang(ja) .tools select.add { width: 9.5em; } :root:not(:lang(zh), :lang(ja), :lang(ko)) .tools select.add { width: 13em; }
 .note { font-size: 13px; margin: 8px 0; }
 .empty { color: var(--dim); padding: 20px 8px; display: grid; gap: 10px; justify-items: start; }
 
@@ -148,6 +151,7 @@ input[type=color] { width: 32px; height: 30px; padding: 2px; background: var(--r
 #inspector h2 { font-size: 14px; margin-bottom: 10px; }
 #inspector .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 #inspector .btns button { font-size: 13px; padding: 3px 9px; }
+#inspector button.long { max-width: 100%; white-space: normal; }
 .time { display: flex; gap: 4px; }
 .time input { flex: 1; width: 0; font-family: var(--mono); font-size: 13px; padding: 4px 6px; }
 .time button { padding: 2px 7px; }

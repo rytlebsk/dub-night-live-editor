@@ -11,6 +11,7 @@ import LineFields from './LineFields.vue';
 import ShiftField from './ShiftField.vue';
 import { common } from './common';
 import { t } from '../../i18n';
+import { OWN } from '../../lib/own';
 
 const one = computed(() => (selected.value.length === 1 ? selected.value[0]! : null));
 const character = computed(() => common((l) => l.character));
@@ -43,7 +44,7 @@ const setChorus = (l: Line, on: boolean) => { if (on) { l.chorus = true; delete 
         <button v-if="canMerge" :title="hint('merge')" @click="merge">{{ t('inspector.merge') }}</button>
         <button :title="hint('remove')" @click="removeLines">{{ t('inspector.remove') }}</button>
       </div>
-      <label class="field"><span>{{ t('inspector.character') }}</span><select :value="character ?? ''" @change="assign(valueOf($event))">
+      <label class="field"><span>{{ t('inspector.character') }}</span><select v-bind="character === undefined ? {} : OWN" :value="character ?? ''" @change="assign(valueOf($event))">
         <option v-if="character === undefined" value="">{{ t('inspector.mixedCharacters') }}</option>
         <option v-for="c in project.characters" :key="c.id" :value="c.id">{{ c.name }}</option>
       </select></label>
@@ -53,7 +54,7 @@ const setChorus = (l: Line, on: boolean) => { if (on) { l.chorus = true; delete 
         <ShiftField kind="start" :act="(ms) => trim('start_ms', ms)" />
         <ShiftField kind="end" :act="(ms) => trim('end_ms', ms)" />
       </template>
-      <label class="field"><span>{{ t('inspector.emotion') }}</span><input type="text" maxlength="60" :value="emotion ?? ''" :placeholder="emotion === undefined ? t('inspector.emotionMixed') : t('inspector.emotionHint')" @input="setEmotion"></label>
+      <label class="field"><span>{{ t('inspector.emotion') }}</span><input v-bind="OWN" type="text" maxlength="60" :value="emotion ?? ''" :placeholder="emotion === undefined ? t('inspector.emotionMixed') : t('inspector.emotionHint')" @input="setEmotion"></label>
       <FlagField :label="t('inspector.draft')" :test="(l) => l.draft === true" :set="setDraft" />
       <FlagField :label="t('inspector.sfx')" :test="(l) => l.kind === 'sfx'" :set="setSfx" />
       <FlagField :label="t('inspector.keepVocals')" :title="t('inspector.keepVocalsHint')" :test="(l) => l.chorus === true" :set="setChorus" />

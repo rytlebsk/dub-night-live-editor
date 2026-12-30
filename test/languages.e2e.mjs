@@ -160,7 +160,35 @@ if (REAL) test(`${REAL}：文字用這種語言的字型`, async () => {
     const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: sel });
     for (const nodeId of nodeIds) for (const f of (await cdp.send('CSS.getPlatformFontsForNode', { nodeId })).fonts) used.add(f.familyName);
   }
-  const want = { en: 'Segoe UI', ja: 'Yu Gothic UI', ko: 'Malgun Gothic', 'zh-CN': 'Microsoft YaHei UI' }[REAL]; assert.ok(used.has(want) && used.size <= 2, `${want}：${[...used]}`); assert.ok(!used.has('Noto Sans TC'));
+  const want = { en: 'Segoe UI', ja: 'Noto Sans JP', ko: 'Malgun Gothic', 'zh-CN': 'Microsoft YaHei UI' }[REAL]; assert.ok(used.has(want) && used.size <= 2, `${want}：${[...used]}`); assert.ok(!used.has('Noto Sans TC'));
+  await page.context().close();
+});
+
+// 使用者的內容用固定的字型：切換介面語言時，字型、寬度和畫出來的字都要一模一樣
+if (REAL === 'en') test('台詞、譯文、角色名稱和標題的字型不跟著介面語言變', async () => {
+  const WORDS = '直骨令今海 あのね 한국어 这个 Hello', file = projectFile('demo'), project = JSON.parse(await fs.readFile(file, 'utf8'));
+  project.title = `標題${WORDS}`; project.characters[0].name = `直令${'角'}`; for (const l of project.lines) l.text = WORDS; project.lines[0].text = ''; await fs.writeFile(file, JSON.stringify(project));
+  const page = await start('zh-TW'); await open(page, 'demo'); const cdp = await page.context().newCDPSession(page); await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
+  const first = page.locator('.row').nth(2); await first.locator('.num').click(); await page.evaluate(() => document.fonts.ready);
+  const seen = {};
+  for (const code of ['zh-TW', 'en', 'ja', 'ko', 'zh-CN']) {
+    await page.locator('#settings').click(); await page.locator('#language').selectOption(code); await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.getElementById('dialog').open); await page.mouse.move(700, 895); await page.waitForFunction((c) => document.documentElement.lang === c, code); await page.waitForTimeout(100);
+    // 在每個元素旁邊用它的字型和語言排一次，輸入框裡的字才量得到
+    const at = await page.evaluate(() => [...document.querySelectorAll('.own')].filter((e) => e.checkVisibility()).map((e) => {
+      const s = getComputedStyle(e), copy = document.createElement('span'), text = e.value ?? e.textContent; copy.lang = e.closest('[lang]').lang; copy.style.cssText = `position:absolute;white-space:pre;font:${s.font};word-break:${s.wordBreak}`; copy.textContent = e.tagName === 'SELECT' ? e.selectedOptions[0].text : text;
+      document.body.append(copy); const width = copy.getBoundingClientRect().width; copy.remove(); return [e.tagName, e.id || e.className, copy.lang, s.font, s.wordBreak, copy.textContent, width].join('|');
+    }).sort());
+    const { root } = await cdp.send('DOM.getDocument'), fonts = [];
+    for (const sel of ['#title', '.row .who', '.blk.own', '.lane .hd .own']) { const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: sel }); assert.ok(nodeId, sel); fonts.push([sel, (await cdp.send('CSS.getPlatformFontsForNode', { nodeId })).fonts.map((f) => `${f.familyName} ${f.glyphCount}`).sort()]); }
+    // 台詞在畫面上的位置會跟著介面的高度差零點幾個像素，所以複製一份放到固定的位置再比
+    await page.evaluate(() => { const box = document.createElement('div'); box.id = 'probe'; box.style.cssText = 'position:fixed;left:0;top:60px;width:400px;height:240px;z-index:99;background:#000;display:grid;align-content:start'; for (const s of ['.blk.own', '.row .who', '.row input', '#inspector textarea.own']) { const e = document.querySelectorAll(s)[s === '#inspector textarea.own' ? 0 : 1], c = document.createElement('div'), from = getComputedStyle(e); c.className = 'own'; c.lang = e.lang; c.style.font = from.font; c.textContent = e.value ?? e.textContent; box.append(c); } document.body.append(box); });
+    const shot = await page.locator('#probe').screenshot({ path: path.join(SHOTS, `台詞字型-${code}.png`) }); await page.evaluate(() => document.getElementById('probe').remove());
+    seen[code] = { at, fonts, shot: shot.toString('base64') };
+    // 沒有文字時的提示是介面的一部分，用介面的字型
+    const empty = await page.evaluate(() => { const e = document.querySelector('.blk:not(.own)'); return e && getComputedStyle(e).fontFamily === getComputedStyle(document.body).fontFamily; }); assert.equal(empty, true, code);
+  }
+  console.log(JSON.stringify(seen['zh-TW'].fonts)); assert.ok(seen['zh-TW'].at.length > 20);
+  for (const code of ['en', 'ja', 'ko', 'zh-CN']) { assert.deepEqual(seen[code].at, seen['zh-TW'].at, code); assert.deepEqual(seen[code].fonts, seen['zh-TW'].fonts, code); assert.ok(seen[code].shot === seen['zh-TW'].shot, `${code}：畫出來的台詞不同`); }
   await page.context().close();
 });
 
@@ -177,7 +205,7 @@ if (!REAL) test('切換語言馬上生效，不影響還沒存的修改、選取
   await page.waitForTimeout(300); assert.ok(await text('#clock') > clock); // 還在播放
   assert.match(await page.evaluate(() => getComputedStyle(document.body).fontFamily), /Segoe UI/);
   await use('ja'); assert.equal(await text('#save'), 'ほぞん'); assert.match(await text('#undo'), /^\[/); // 沒翻的顯示英文
-  assert.match(await page.evaluate(() => getComputedStyle(document.body).fontFamily), /Yu Gothic UI/);
+  assert.match(await page.evaluate(() => getComputedStyle(document.body).fontFamily), /^"Noto Sans JP"/);
   await use('zh-TW'); assert.equal(await text('#save'), '存檔'); assert.match(await page.evaluate(() => getComputedStyle(document.body).fontFamily), /Noto Sans TC/);
   // 對話框裡已經顯示的說明也要跟著變
   await page.locator('#play').click(); await page.locator('#settings').click(); await page.locator('#dialog .tools button').first().click(); await page.waitForFunction(() => document.querySelector('#dialog [role=status]').textContent.includes('沒有自動更新'));

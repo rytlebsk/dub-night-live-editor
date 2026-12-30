@@ -38,7 +38,7 @@ function show(param: string, v: number) {
   <div v-if="mixed" class="field">
     <span>{{ t('effects.title') }}</span>
     <p class="dim">{{ t('effects.mixed') }}</p>
-    <button @click="apply(chain)">{{ t('effects.applyFirst') }}</button>
+    <button class="long" @click="apply(chain)">{{ t('effects.applyFirst') }}</button>
   </div>
   <template v-else>
     <div class="field">

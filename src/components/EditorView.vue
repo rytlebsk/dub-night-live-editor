@@ -10,6 +10,7 @@ import { browseBackups, leave, save } from '../state/session';
 import LayoutMenu from './LayoutMenu.vue';
 import PanelDock from './PanelDock.vue';
 import { t } from '../i18n';
+import { own } from '../lib/own';
 
 useShortcuts();
 const small = window.matchMedia('(max-width: 720px)'); // 和 style.css 的單欄版面一致
@@ -24,7 +25,7 @@ onUnmounted(() => { for (const stop of stops) stop(); });
   <main id="editor">
     <header class="bar">
       <button id="back" class="quiet" @click="leave">{{ t('header.back') }}</button>
-      <h1 id="title">{{ project.title || t('common.noTitle') }}</h1>
+      <h1 id="title" v-bind="own(project.title)">{{ project.title || t('common.noTitle') }}</h1>
       <span id="save-state" role="status">{{ saveStatus }}</span>
       <div class="actions">
         <span class="grow" />

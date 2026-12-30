@@ -9,6 +9,7 @@ import { openDialog } from '../state/dialogs';
 import { commit, project, select, sorted, state } from '../state/editor';
 import { grabPortrait, uploadPortrait } from '../state/portrait';
 import { t } from '../i18n';
+import { OWN } from '../lib/own';
 
 const { LIMITS } = core;
 const full = computed(() => project.value.characters.length >= LIMITS.characters);
@@ -58,7 +59,7 @@ async function remove(c: Character) {
     <div>
       <div class="r">
         <input type="color" :value="c.color" :aria-label="t('cast.colorLabel', { name: c.name })" @input="edit(c, 'color', $event)">
-        <input type="text" :value="c.name" :maxlength="LIMITS.characterName" :aria-label="t('cast.nameLabel')" @input="edit(c, 'name', $event)">
+        <input v-bind="OWN" type="text" :value="c.name" :maxlength="LIMITS.characterName" :aria-label="t('cast.nameLabel')" @input="edit(c, 'name', $event)">
         <button :disabled="!count(c)" :title="t('cast.selectLines')" @click="select(linesOf.get(c.id)!.map((l) => l.id))">{{ t('cast.lineCount', { count: count(c) }) }}</button>
       </div>
       <div class="r">

@@ -4,6 +4,7 @@ import { LIMITS, fmt, type Line } from '../core/core.js';
 import { characterOf, clickLine, commit, jumpTo, select } from '../state/editor';
 import { playSelection } from '../state/lines';
 import { t } from '../i18n';
+import { OWN } from '../lib/own';
 
 const { line, on } = defineProps<{ line: Line; on: boolean; now: boolean }>();
 const character = computed(() => characterOf(line.character));
@@ -30,9 +31,9 @@ function move(e: KeyboardEvent) {
 <template>
   <div class="row" :class="{ on, now }" :data-id="line.id" :style="{ '--c': character.color }" @click="clickLine(line.id, $event)" @dblclick="playSelection">
     <span class="num">{{ fmt(line.start_ms) }}</span>
-    <span class="who">{{ character.name }}</span>
+    <span class="who" v-bind="OWN">{{ character.name }}</span>
     <input
-      type="text" :value="text" :maxlength="LIMITS.lineText" :aria-label="t('lines.textLabel')" :placeholder="t('common.noText')"
+      v-bind="OWN" type="text" :value="text" :maxlength="LIMITS.lineText" :aria-label="t('lines.textLabel')" :placeholder="t('common.noText')"
       @click.stop="$event.altKey && jumpTo(line.id)" @dblclick.stop @focus="on || select([line.id])" @input="type" @keydown="move"
     >
   </div>

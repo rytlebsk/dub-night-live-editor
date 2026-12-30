@@ -7,6 +7,7 @@ import { playSelection } from '../state/lines';
 import { entryOf, roomOf, startEditing, stopEditing, type } from '../state/translations';
 import TranslationFlags from './TranslationFlags.vue';
 import { list, t } from '../i18n';
+import { OWN, own } from '../lib/own';
 
 const { lines, code } = defineProps<{ lines: Line[]; code: string; now: boolean }>();
 const emit = defineEmits<{ move: [by: -1 | 1] }>();
@@ -37,10 +38,10 @@ function keydown(e: KeyboardEvent) {
 <template>
   <div class="row translation" :class="{ on, now }" :data-id="first.id" :style="{ '--c': characterOf(first.character).color }" @click="clickLine(ids, $event)" @dblclick="playSelection">
     <span class="num">{{ fmt(first.start_ms) }}</span>
-    <span class="who">{{ who }}</span>
-    <span class="source">{{ first.text.trim() || t('common.noText') }}</span>
+    <span class="who" v-bind="OWN">{{ who }}</span>
+    <span class="source" v-bind="own(first.text)">{{ first.text.trim() || t('common.noText') }}</span>
     <textarea
-      rows="1" :value="text" :maxlength="roomOf(first, code)" :lang="code" :aria-label="t('translations.textLabel')" :placeholder="t('translations.placeholder')"
+      v-bind="OWN" rows="1" :value="text" :maxlength="roomOf(first, code)" :lang="code" :aria-label="t('translations.textLabel')" :placeholder="t('translations.placeholder')"
       @click.stop="$event.altKey && jumpTo(ids)" @dblclick.stop @focus="focus" @blur="blur" @input="type(code, lines, $event)" @keydown="keydown"
     />
     <TranslationFlags :lines="lines" :code="code" />

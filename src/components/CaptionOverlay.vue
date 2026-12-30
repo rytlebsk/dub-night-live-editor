@@ -5,6 +5,7 @@ import { activeLines } from '../composables/useActiveLines';
 import { characterOf } from '../state/editor';
 import { placeOf } from '../state/timeline';
 import { list, t } from '../i18n';
+import { OWN } from '../lib/own';
 
 // 合唱時同一句只顯示一次，前面列出所有角色
 const groups = computed(() => {
@@ -21,6 +22,6 @@ const groups = computed(() => {
 
 <template>
   <div id="caption">
-    <div v-for="g in groups" :key="g.text" :style="{ color: g.color }"><small>{{ g.names }}</small>{{ g.text }}</div>
+    <div v-for="g in groups" :key="g.text" :style="{ color: g.color }" v-bind="OWN"><small>{{ g.names }}</small>{{ g.text }}</div>
   </div>
 </template>

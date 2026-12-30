@@ -5,6 +5,7 @@ import { commit, project } from '../state/editor';
 import { nowMs, seek } from '../state/playback';
 import { toast } from '../state/toasts';
 import { t } from '../i18n';
+import { OWN } from '../lib/own';
 
 const ratings = computed(() => ({ '': t('info.ratingNone'), all: t('info.ratingAll'), '16+': '16+', '18+': '18+' }));
 
@@ -36,9 +37,9 @@ function setCover() { project.value.thumbnailMs = Math.round(nowMs()); commit();
 </script>
 
 <template>
-  <label class="field"><span>{{ t('info.title') }}</span><input type="text" :value="project.title" :maxlength="LIMITS.title" @input="type('title', $event)"></label>
-  <label class="field"><span>{{ t('info.description') }}</span><textarea rows="4" :value="project.description ?? ''" :maxlength="LIMITS.description" @input="type('description', $event)" /></label>
-  <label class="field"><span>{{ t('info.credits') }}</span><input type="text" :value="project.credits ?? ''" maxlength="120" @input="type('credits', $event)"></label>
+  <label class="field"><span>{{ t('info.title') }}</span><input v-bind="OWN" type="text" :value="project.title" :maxlength="LIMITS.title" @input="type('title', $event)"></label>
+  <label class="field"><span>{{ t('info.description') }}</span><textarea v-bind="OWN" rows="4" :value="project.description ?? ''" :maxlength="LIMITS.description" @input="type('description', $event)" /></label>
+  <label class="field"><span>{{ t('info.credits') }}</span><input v-bind="OWN" type="text" :value="project.credits ?? ''" maxlength="120" @input="type('credits', $event)"></label>
   <div class="pair">
     <label class="field"><span>{{ t('info.language') }}</span><select :value="project.language" @change="setLanguage">
       <option v-for="code in languages" :key="code" :value="code">{{ languageName(code) }}</option>
@@ -55,8 +56,8 @@ function setCover() { project.value.thumbnailMs = Math.round(nowMs()); commit();
   </div>
   <div class="field">
     <span>{{ t('info.customTags') }}<span>{{ custom.length }} / {{ LIMITS.customTags }}</span></span>
-    <input type="text" :placeholder="customFull ? t('info.customTagsFull') : t('info.customTagHint')" :disabled="customFull" @keydown.enter="addTag">
-    <div class="chips"><button v-for="tag in custom" :key="tag" :aria-label="t('info.removeTagLabel', { tag })" @click="removeTag(tag)">{{ tag }} ×</button></div>
+    <input v-bind="OWN" type="text" :placeholder="customFull ? t('info.customTagsFull') : t('info.customTagHint')" :disabled="customFull" @keydown.enter="addTag">
+    <div class="chips"><button v-for="tag in custom" v-bind="OWN" :key="tag" :aria-label="t('info.removeTagLabel', { tag })" @click="removeTag(tag)">{{ tag }} ×</button></div>
   </div>
   <div class="field">
     <span>{{ t('info.cover') }}</span>

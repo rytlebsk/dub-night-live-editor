@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { fmt } from '../core/core.js';
 import { describe, thumbUrl, type ProjectSummary } from '../lib/api';
 import { dateTime, t } from '../i18n';
+import { own } from '../lib/own';
 
 defineProps<{ project: ProjectSummary }>();
 defineEmits<{ open: [] }>();
@@ -14,7 +15,7 @@ const noThumb = ref(false);
     <span v-if="noThumb" class="pic" />
     <img v-else class="pic" alt="" :src="thumbUrl(project.id)" @error="noThumb = true">
     <span class="txt">
-      <strong>{{ project.title || t('common.noTitle') }}</strong>
+      <strong v-bind="own(project.title)">{{ project.title || t('common.noTitle') }}</strong>
       <span v-if="project.problem" class="dim">{{ t('shelf.cannotOpen', { reason: describe(project.problem) }) }}</span>
       <template v-else>
         <span class="dots"><i v-for="(c, i) in project.characters" :key="i" :title="c.name" :style="{ background: c.color }" /></span>

@@ -3,6 +3,7 @@ export function onEdgeLine(el: HTMLTextAreaElement, side: -1 | 1): boolean {
   if (el.selectionStart !== el.selectionEnd) return false;
   const from = getComputedStyle(el), copy = document.createElement('div'), mark = document.createElement('span');
   for (const key of ['font', 'letterSpacing', 'lineHeight', 'wordBreak', 'overflowWrap', 'tabSize'] as const) copy.style[key] = from[key];
+  copy.lang = el.lang; // 換行和字型也看語言
   Object.assign(copy.style, {
     position: 'absolute', visibility: 'hidden', whiteSpace: 'pre-wrap',
     width: `${el.clientWidth - parseFloat(from.paddingLeft) - parseFloat(from.paddingRight)}px`,

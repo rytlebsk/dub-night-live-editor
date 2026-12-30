@@ -4,6 +4,7 @@ import type { Character } from '../../core/core.js';
 import { CANCEL, type Action } from '../../state/dialogs';
 import DialogFrame from './DialogFrame.vue';
 import { t } from '../../i18n';
+import { OWN } from '../../lib/own';
 
 const { characters } = defineProps<{ count: number; characters: Character[] }>();
 const emit = defineEmits<{ done: [ids: string[] | null] }>();
@@ -17,7 +18,7 @@ const pick = (how: 'all' | 'some' | null) => emit('done', how && characters.map(
     <p>{{ t('chorusDialog.text') }}</p>
     <div>
       <div v-for="c in characters" :key="c.id">
-        <label class="check"><input v-model="picked" type="checkbox" :value="c.id"><i :style="{ width: '10px', height: '10px', borderRadius: '50%', background: c.color }" />{{ c.name }}</label>
+        <label class="check"><input v-model="picked" type="checkbox" :value="c.id"><i :style="{ width: '10px', height: '10px', borderRadius: '50%', background: c.color }" /><span v-bind="OWN">{{ c.name }}</span></label>
       </div>
     </div>
   </DialogFrame>

@@ -10,6 +10,7 @@ import { ROW, box, fit, forgetWidth, headWidth, innerWidth, dragging, forgetAnch
 import TimelineLane from './TimelineLane.vue';
 import WaveformCanvas from './WaveformCanvas.vue';
 import { t } from '../../i18n';
+import { OWN } from '../../lib/own';
 
 const el = useTemplateRef('el');
 const resize = new ResizeObserver(([entry]) => void resized(entry!.contentRect.width));
@@ -84,7 +85,7 @@ function onWheel(e: WheelEvent) {
         <WaveformCanvas />
         <div v-if="cues.length" class="lane" style="height: 25px">
           <div class="hd dim" :title="t('timeline.cues')"><span>{{ t('timeline.cues') }}</span></div>
-          <div v-for="(c, i) in cues" :key="i" class="cue" :title="c.text" :style="c.style">{{ c.text }}</div>
+          <div v-for="(c, i) in cues" :key="i" class="cue" v-bind="OWN" :title="c.text" :style="c.style">{{ c.text }}</div>
         </div>
         <TimelineLane v-for="lane in lanes" :key="lane.character.id" v-bind="lane" />
         <div v-show="snapAt !== null" id="snapline" :style="{ left: `${xOf(snapAt ?? 0)}px` }" />

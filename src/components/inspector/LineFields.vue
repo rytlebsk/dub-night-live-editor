@@ -6,6 +6,7 @@ import { codes, entryOf, roomOf, rowOf, startEditing, stopEditing, type as trans
 import TranslationFlags from '../TranslationFlags.vue';
 import TimeField from './TimeField.vue';
 import { t } from '../../i18n';
+import { OWN } from '../../lib/own';
 
 const { line } = defineProps<{ line: Line }>();
 let focused = false;
@@ -22,11 +23,11 @@ function type(e: Event) {
 </script>
 
 <template>
-  <label class="field"><span>{{ t('inspector.text') }}<span>{{ line.text.length }} / {{ LIMITS.lineText }}</span></span><textarea rows="3" :maxlength="LIMITS.lineText" :value="line.text" @input="type" /></label>
+  <label class="field"><span>{{ t('inspector.text') }}<span>{{ line.text.length }} / {{ LIMITS.lineText }}</span></span><textarea v-bind="OWN" rows="3" :maxlength="LIMITS.lineText" :value="line.text" @input="type" /></label>
   <div v-for="code in codes" :key="code" class="field">
     <span>{{ t('inspector.translation', { language: languageName(code) }) }}<span v-if="rowOf(line, code).length > 1">{{ t('inspector.chorusTogether', { count: rowOf(line, code).length }) }}</span></span>
     <textarea
-      rows="2" :value="entryOf(line, code)?.text ?? ''" :maxlength="roomOf(line, code)" :lang="code" :aria-label="t('inspector.translation', { language: languageName(code) })" :placeholder="t('translations.placeholder')"
+      v-bind="OWN" rows="2" :value="entryOf(line, code)?.text ?? ''" :maxlength="roomOf(line, code)" :lang="code" :aria-label="t('inspector.translation', { language: languageName(code) })" :placeholder="t('translations.placeholder')"
       @focus="focus(code)" @blur="blur" @input="translate(code, rowOf(line, code), $event)"
     />
     <TranslationFlags :lines="rowOf(line, code)" :code="code" />
