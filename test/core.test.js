@@ -212,6 +212,7 @@ test('結構檢查擋下壞資料', () => {
   assert.equal(core.structureErrors(project([line('x', 0, 100, 'nobody')])).length, 1);
   assert.equal(core.structureErrors(project([line('x', 0, 100), line('x', 0, 100)])).length, 1);
   assert.ok(core.structureErrors(null).length);
+  assert.deepEqual(core.structureErrors(project([line('x', 100, 100, 'nobody')])), [{ code: 'line-time', text: 'x' }, { code: 'line-character', text: 'x' }]);
 });
 
 test('內容檢查抓出同角色重疊，不同角色不算', () => {

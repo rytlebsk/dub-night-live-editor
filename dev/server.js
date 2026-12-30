@@ -17,8 +17,11 @@ const MIME = {
 };
 
 class HttpError extends Error {
-  constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+  constructor(status, code, detail) { super(code); this.status = status; this.code = code; this.detail = detail; }
 }
+
+// 只回傳代碼，說明由畫面依語言顯示
+const problemOf = (e) => ({ error: e.code ?? 'server', detail: e.detail ?? e.errno });
 
 const hashOf = (text) => createHash('sha256').update(text).digest('hex');
 const exists = (file) => fs.access(file).then(() => true, () => false);
@@ -28,7 +31,7 @@ async function readBody(req, limit) {
   let size = 0;
   for await (const c of req) {
     size += c.length;
-    if (size > limit) throw new HttpError(413, 'too-large', '資料太大');
+    if (size > limit) throw new HttpError(413, 'too-large');
     chunks.push(c);
   }
   return Buffer.concat(chunks);
@@ -50,16 +53,16 @@ function gameRunning() {
 export function createServer({ projectsDir, backupsDir, isGameRunning = gameRunning, autoBackupMs = 600000 }) {
   let log = '';
   const dirOf = (id) => {
-    if (!/^[\w-]{1,64}$/.test(id)) throw new HttpError(400, 'bad-id', '專案編號不正確');
+    if (!/^[\w-]{1,64}$/.test(id)) throw new HttpError(400, 'bad-id');
     return path.join(projectsDir, id);
   };
 
   async function load(id) {
     let text;
     try { text = await fs.readFile(path.join(dirOf(id), 'project.json'), 'utf8'); }
-    catch (e) { if (e.code === 'ENOENT') throw new HttpError(404, 'not-found', '找不到這個專案'); throw e; }
+    catch (e) { if (e.code === 'ENOENT') throw new HttpError(404, 'not-found'); throw e; }
     try { return { text, project: JSON.parse(text), hash: hashOf(text) }; }
-    catch { throw new HttpError(422, 'broken', 'project.json 不是有效的 JSON'); }
+    catch { throw new HttpError(422, 'broken'); }
   }
 
   async function backup(id, text) {
@@ -80,11 +83,11 @@ export function createServer({ projectsDir, backupsDir, isGameRunning = gameRunn
   function store(id, edited, { base, force, auto }) {
     const job = (queues.get(id) ?? Promise.resolve()).catch(() => {}).then(async () => {
       const errors = structureErrors(edited);
-      if (errors.length) throw new HttpError(400, 'invalid', errors.slice(0, 3).join('；'));
+      if (errors.length) throw new HttpError(400, 'invalid', errors.slice(0, 3));
       const disk = await load(id);
-      if (disk.hash !== base) throw new HttpError(409, 'changed', '這個專案在別的地方被改過了');
+      if (disk.hash !== base) throw new HttpError(409, 'changed');
       const forced = force === true && auto !== true; // 自動存檔不能強制寫入
-      if (!forced && await isGameRunning()) throw new HttpError(423, 'game-running', '遊戲正在執行');
+      if (!forced && await isGameRunning()) throw new HttpError(423, 'game-running');
       const project = { ...overlay(disk.project, edited), editedAt: Date.now() };
       const text = JSON.stringify(project, null, 2);
       // 自動存檔很頻繁，每次都備份會把舊備份擠掉。要覆蓋的是自動存檔自己剛寫的、而且不久前備份過，
@@ -118,7 +121,7 @@ export function createServer({ projectsDir, backupsDir, isGameRunning = gameRunn
           characters: p.characters.map(({ name, color }) => ({ name, color })), workshopId: p.workshopId,
         });
       } catch (err) {
-        if (err.code !== 'not-found') out.push({ id: e.name, title: e.name, error: err.message });
+        if (err.code !== 'not-found') out.push({ id: e.name, title: e.name, problem: err instanceof TypeError ? { error: 'incomplete' } : problemOf(err) });
       }
     }
     return out.sort((a, b) => (b.editedAt ?? 0) - (a.editedAt ?? 0));
@@ -126,7 +129,7 @@ export function createServer({ projectsDir, backupsDir, isGameRunning = gameRunn
 
   async function sendFile(req, res, file, cache = 'no-cache') {
     const stat = await fs.stat(file).catch(() => null);
-    if (!stat?.isFile()) throw new HttpError(404, 'not-found', '找不到檔案');
+    if (!stat?.isFile()) throw new HttpError(404, 'no-file');
     const head = {
       'Content-Type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
       'Accept-Ranges': 'bytes', 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff',
@@ -157,7 +160,7 @@ export function createServer({ projectsDir, backupsDir, isGameRunning = gameRunn
       path.join(projectsDir, '..', 'thumbs', `editor-test-${id}.jpg`),
     ];
     for (const file of wanted) if (await exists(file)) return file;
-    throw new HttpError(404, 'no-thumb', '沒有縮圖');
+    throw new HttpError(404, 'no-thumb');
   }
 
   async function route(req, res) {
@@ -169,7 +172,7 @@ export function createServer({ projectsDir, backupsDir, isGameRunning = gameRunn
     };
     const body = async (limit = 5e6) => {
       try { return JSON.parse((await readBody(req, limit)).toString('utf8')); }
-      catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, 'bad-json', '內容不是有效的 JSON'); }
+      catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, 'bad-json'); }
     };
     const is = (method, ...shape) => (req.method === method || (method === 'GET' && req.method === 'HEAD'))
       && parts.length === shape.length && shape.every((s, i) => s === null || s === parts[i]);
@@ -190,7 +193,7 @@ export function createServer({ projectsDir, backupsDir, isGameRunning = gameRunn
     if (is('POST', 'api', 'projects', null, 'portrait')) {
       await load(parts[2]);
       const png = await readBody(req, 8e6);
-      if (png.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') throw new HttpError(400, 'not-png', '頭像必須是 PNG');
+      if (png.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') throw new HttpError(400, 'not-png');
       const dir = path.join(dirOf(parts[2]), 'portraits');
       await fs.mkdir(dir, { recursive: true });
       const name = `p-${Date.now()}.png`;
@@ -212,32 +215,34 @@ export function createServer({ projectsDir, backupsDir, isGameRunning = gameRunn
     }
     if (is('POST', 'api', 'projects', null, 'backups', null, 'restore')) {
       dirOf(parts[2]);
-      if (!/^[\w-]+\.json$/.test(parts[4])) throw new HttpError(400, 'bad-name', '備份名稱不正確');
-      const text = await fs.readFile(path.join(backupsDir, parts[2], parts[4]), 'utf8').catch(() => { throw new HttpError(404, 'not-found', '找不到備份'); });
+      if (!/^[\w-]+\.json$/.test(parts[4])) throw new HttpError(400, 'bad-name');
+      const text = await fs.readFile(path.join(backupsDir, parts[2], parts[4]), 'utf8').catch(() => { throw new HttpError(404, 'no-backup'); });
       const b = await body();
-      return json(await store(parts[2], JSON.parse(text), { base: b.base, force: b.force }));
+      let project;
+      try { project = JSON.parse(text); } catch { throw new HttpError(500, 'broken-backup'); }
+      return json(await store(parts[2], project, { base: b.base, force: b.force }));
     }
     if (req.method === 'GET' && parts[0] === 'media' && (parts.length === 3 || (parts.length === 4 && parts[2] === 'portraits'))) {
       const name = parts.at(-1);
-      if (!/^[\w-][\w.-]*\.(webm|mp4|ogg|opus|wav|png|jpe?g|webp)$/i.test(name)) throw new HttpError(404, 'not-found', '找不到檔案');
+      if (!/^[\w-][\w.-]*\.(webm|mp4|ogg|opus|wav|png|jpe?g|webp)$/i.test(name)) throw new HttpError(404, 'no-file');
       return sendFile(req, res, path.join(dirOf(parts[1]), ...parts.slice(2)));
     }
     if (is('GET')) return sendFile(req, res, path.join(UI, 'index.html'));
     if (req.method === 'GET' && (parts.length === 1 || (parts.length === 2 && parts[0] === 'assets')) && /^[\w-]+\.(js|css|png)$/.test(parts.at(-1))) return sendFile(req, res, path.join(UI, ...parts));
-    throw new HttpError(404, 'not-found', '沒有這個位址');
+    throw new HttpError(404, 'no-route');
   }
 
   return http.createServer(async (req, res) => {
     try {
       // 擋掉其他網站透過瀏覽器偷打這個伺服器（DNS rebinding 與跨站請求）。
-      if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host ?? '')) throw new HttpError(403, 'host', '不接受這個主機名稱');
-      if (!['GET', 'HEAD'].includes(req.method) && req.headers['x-dnl-editor'] !== '1') throw new HttpError(403, 'origin', '不接受這個請求');
+      if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host ?? '')) throw new HttpError(403, 'host');
+      if (!['GET', 'HEAD'].includes(req.method) && req.headers['x-dnl-editor'] !== '1') throw new HttpError(403, 'origin');
       await route(req, res);
     } catch (e) {
       if (res.headersSent) return res.destroy();
       if (!(e instanceof HttpError)) console.error(e);
       res.writeHead(e.status ?? (e instanceof URIError ? 400 : 500), { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ error: e.code ?? 'server', message: e.message }));
+      res.end(JSON.stringify(problemOf(e)));
     }
   });
 }

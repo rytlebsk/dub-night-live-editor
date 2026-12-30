@@ -11,7 +11,7 @@ import { toast } from './toasts';
 import { t } from '../i18n';
 
 /* ---------- 專案清單 ---------- */
-export const shelf = ref<{ status: Status; projects: ProjectSummary[] } | { error: string } | null>(null);
+export const shelf = ref<{ status: Status; projects: ProjectSummary[] } | { error: unknown } | null>(null);
 
 export async function showShelf() {
   record('showShelf');
@@ -21,7 +21,7 @@ export async function showShelf() {
   try {
     const [status, projects] = await Promise.all([api.status(), api.projects()]);
     shelf.value = { status, projects };
-  } catch (e) { shelf.value = { error: messageOf(e) }; }
+  } catch (e) { shelf.value = { error: e }; }
 }
 
 export async function openProject(id: string) {

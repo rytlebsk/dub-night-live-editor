@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { api, messageOf } from '../../lib/api';
+import { api, codeOf, updateProblem } from '../../lib/api';
 import { locked } from '../../state/dialogs';
 import { t } from '../../i18n';
 
@@ -16,7 +16,7 @@ onMounted(async () => {
     for (;;) {
       const now = await api.updateProgress();
       if (closed) return;
-      if (now.stage === 'failed') { emit('done', now.message ?? t('update.unknownFailure')); return; }
+      if (now.stage === 'failed') { emit('done', updateProblem(now.error ?? '')); return; }
       if (now.stage === 'ready' && !installing.value) {
         locked.value = installing.value = true; // 從這裡開始不能關掉，也就改不到專案
         await api.installUpdate(); // 成功後視窗會關掉，由新版接手。關掉前外殼還會再確認一次，所以繼續看有沒有失敗
@@ -25,7 +25,7 @@ onMounted(async () => {
       await new Promise((resolve) => { setTimeout(resolve, 200); });
       if (closed) return;
     }
-  } catch (e) { if (!closed) emit('done', messageOf(e)); }
+  } catch (e) { if (!closed) emit('done', updateProblem(codeOf(e) ?? '')); }
 });
 onBeforeUnmount(() => { closed = true; if (!installing.value) void api.cancelUpdate().catch(() => {}); });
 </script>

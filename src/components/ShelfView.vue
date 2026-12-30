@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { messageOf } from '../lib/api';
 import { showSettings } from '../state/commands';
 import { openProject, shelf, showShelf } from '../state/session';
 import ProjectCard from './ProjectCard.vue';
@@ -10,7 +11,7 @@ import { t } from '../i18n';
     <button v-if="shelf" id="settings" class="quiet" @click="showSettings()">{{ t('common.settings') }}</button>
     <template v-if="shelf && 'error' in shelf">
       <h1>{{ t('shelf.loadFailed') }}</h1>
-      <p>{{ shelf.error }}</p>
+      <p>{{ messageOf(shelf.error) }}</p>
       <button @click="showShelf">{{ t('shelf.retry') }}</button>
     </template>
     <template v-else-if="shelf">

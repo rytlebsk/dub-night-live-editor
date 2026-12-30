@@ -98,32 +98,32 @@ export function parseTime(text) {
   return Number(m[1] ?? 0) * 60000 + Number(m[2]) * 1000 + Number((m[3] ?? '').padEnd(3, '0'));
 }
 
-// 結構錯誤：存下去遊戲可能會打不開，伺服器會拒絕。
+// 結構錯誤：存下去遊戲可能會打不開，伺服器會拒絕。每一項是代碼，加上用來辨認的角色 id 或台詞開頭。
 export function structureErrors(p) {
   const errors = [];
-  if (!p || typeof p !== 'object') return ['專案不是物件'];
-  if (typeof p.title !== 'string') errors.push('缺少標題');
-  if (!Array.isArray(p.characters) || p.characters.length === 0) errors.push('至少要有一個角色');
-  if (!Array.isArray(p.lines)) errors.push('缺少台詞清單');
+  if (!p || typeof p !== 'object') return [{ code: 'not-object' }];
+  if (typeof p.title !== 'string') errors.push({ code: 'no-title' });
+  if (!Array.isArray(p.characters) || p.characters.length === 0) errors.push({ code: 'no-characters' });
+  if (!Array.isArray(p.lines)) errors.push({ code: 'no-lines' });
   if (errors.length) return errors;
   const chars = new Set();
   for (const c of p.characters) {
-    if (!c || !/^[\w-]{1,32}$/.test(c.id ?? '')) errors.push('角色 id 格式不對');
-    else if (chars.has(c.id)) errors.push(`角色 id 重複：${c.id}`);
+    if (!c || !/^[\w-]{1,32}$/.test(c.id ?? '')) errors.push({ code: 'character-id' });
+    else if (chars.has(c.id)) errors.push({ code: 'character-id-twice', id: c.id });
     else chars.add(c.id);
-    if (typeof c?.name !== 'string') errors.push('角色缺少名稱');
-    if (!/^#[0-9a-f]{6}$/i.test(c?.color ?? '')) errors.push('角色顏色格式不對');
-    if (c?.portrait !== undefined && !/^portraits\/[\w.-]+$/.test(c.portrait)) errors.push('角色頭像路徑不對');
+    if (typeof c?.name !== 'string') errors.push({ code: 'character-name' });
+    if (!/^#[0-9a-f]{6}$/i.test(c?.color ?? '')) errors.push({ code: 'character-color' });
+    if (c?.portrait !== undefined && !/^portraits\/[\w.-]+$/.test(c.portrait)) errors.push({ code: 'character-portrait' });
   }
   const ids = new Set();
   for (const l of p.lines) {
-    const at = `台詞「${String(l?.text ?? '').slice(0, 12)}」`;
-    if (!l || typeof l.id !== 'string' || !l.id) { errors.push(`${at}缺少 id`); continue; }
-    if (ids.has(l.id)) errors.push(`${at}的 id 重複`);
+    const at = (code) => errors.push({ code, text: String(l?.text ?? '').slice(0, 12) });
+    if (!l || typeof l.id !== 'string' || !l.id) { at('line-id'); continue; }
+    if (ids.has(l.id)) at('line-id-twice');
     ids.add(l.id);
-    if (typeof l.text !== 'string') errors.push(`${at}缺少文字`);
-    if (!Number.isInteger(l.start_ms) || !Number.isInteger(l.end_ms) || l.start_ms < 0 || l.end_ms <= l.start_ms) errors.push(`${at}時間不正確`);
-    if (!chars.has(l.character)) errors.push(`${at}的角色不存在`);
+    if (typeof l.text !== 'string') at('line-text');
+    if (!Number.isInteger(l.start_ms) || !Number.isInteger(l.end_ms) || l.start_ms < 0 || l.end_ms <= l.start_ms) at('line-time');
+    if (!chars.has(l.character)) at('line-character');
   }
   return errors;
 }

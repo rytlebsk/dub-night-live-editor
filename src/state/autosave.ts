@@ -9,7 +9,7 @@ import { t } from '../i18n';
 
 const GAME_CHECK_MS = 5000;
 type Issue = 'game' | 'changed' | 'failed';
-const auto = reactive({ at: 0, issue: null as Issue | null, message: '' });
+const auto = reactive({ at: 0, issue: null as Issue | null, error: null as unknown });
 
 let since = 0; // 從什麼時候開始有未存的修改
 let askedGame = 0;
@@ -47,7 +47,7 @@ async function run() {
     const code = codeOf(e);
     if (code === 'game-running') { auto.issue = 'game'; askedGame = Date.now(); }
     else if (code === 'changed') auto.issue = 'changed';
-    else { auto.issue = 'failed'; auto.message = messageOf(e); since = Date.now(); } // 下次時間到再試
+    else { auto.issue = 'failed'; auto.error = e; since = Date.now(); } // 下次時間到再試
   }
 }
 
@@ -66,6 +66,6 @@ export const saveStatus = computed(() => {
   if (settings.autosave && auto.issue === 'changed') return t('saveStatus.changedElsewhere');
   if (!dirty.value) return auto.at ? t('saveStatus.autoSaved', { time: clock.format(auto.at) }) : t('saveStatus.saved');
   if (settings.autosave && auto.issue === 'game') return t('saveStatus.gameRunning');
-  if (settings.autosave && auto.issue === 'failed') return t('saveStatus.failed', { reason: auto.message });
+  if (settings.autosave && auto.issue === 'failed') return t('saveStatus.failed', { reason: messageOf(auto.error) });
   return t('saveStatus.unsaved');
 });

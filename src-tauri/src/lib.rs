@@ -5,4 +5,5 @@ pub mod http;
 pub mod json;
 pub mod log;
 pub mod rules;
+pub mod text;
 pub mod update;

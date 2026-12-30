@@ -15,8 +15,10 @@ function flatten(tree: Tree, before = ''): [string, string][] {
 }
 const messages = new Map(flatten(zhTW));
 
-export function t<K extends Key>(key: K, ...[vars]: Vars<K>): string {
-  return messages.get(key)!.replace(/\{(\w+)\}/g, (_, name: string) => String((vars as Record<string, string | number>)[name]));
+/** 名稱要到執行時才知道的項目，例如後端給的錯誤代碼。沒有這一項就回傳 undefined */
+export function lookup(key: string, vars: Record<string, string | number> = {}): string | undefined {
+  return messages.get(key)?.replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name]));
 }
+export function t<K extends Key>(key: K, ...[vars]: Vars<K>): string { return lookup(key, vars)!; }
 /** 把幾個名稱或按鍵列成一串 */
 export const list = (items: readonly string[]) => items.join(t('common.listSeparator'));

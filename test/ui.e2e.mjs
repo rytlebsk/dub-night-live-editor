@@ -86,7 +86,7 @@ test('打不開的專案：回清單並提示；壞掉的專案卡片停用', as
   await fs.writeFile(projectFile('rich'), '{');
   await page.goto(`${URL_}#nope`);
   await toast('找不到這個專案');
-  const bad = page.locator('.card', { hasText: '無法開啟' });
+  const bad = page.locator('.card', { hasText: '無法開啟：project.json 不是有效的 JSON' });
   await bad.waitFor();
   assert.ok(await bad.isDisabled());
 });
@@ -307,7 +307,7 @@ const updates = async (o = {}) => {
   await page.route('**/api/update{,/**}', async (r) => {
     const what = new URL(r.request().url()).pathname.slice(11).replace('/', ''), body = r.request().postDataJSON?.();
     if (what) s.calls.push(what === 'check' ? (body.auto ? 'auto' : 'check') : what === 'start' ? `start ${body.version}` : what);
-    if (what === 'check' && s.offline) return r.fulfill({ status: 502, json: { error: 'offline', message: '連不上 GitHub，請確認網路後再試一次。' } });
+    if (what === 'check' && s.offline) return r.fulfill({ status: 502, json: { error: 'offline' } });
     await r.fulfill({ json: what === 'check' ? { supported: true, found: s.found } : what === '' ? (s.stages.length > 1 ? s.stages.shift() : s.stages[0]) : {} });
   });
   return s;
@@ -343,7 +343,7 @@ test('視窗按鈕：清單、編輯、讀取失敗、對話框開著時都按�
   await page.locator('#settings').click(); await all(); await corner(); assert.ok(await page.locator('#dialog').evaluate((d) => d.open)); await key('Escape'); await all();
   await page.setViewportSize({ width: 1500, height: 900 }); await open(); await all(); await corner();
   await key('Control+,'); await dlg('關閉').waitFor(); assert.ok(await page.evaluate(() => !document.activeElement.closest('#window-buttons'))); await all(); await corner(); await closeDialog(); await all();
-  await page.route('**/api/projects', (r) => r.fulfill({ status: 500, json: { message: '壞了' } })); await page.goto('about:blank'); await page.goto(URL_); await page.getByText('無法讀取專案').waitFor(); await all();
+  await page.route('**/api/projects', (r) => r.fulfill({ status: 500, json: { error: 'internal' } })); await page.goto('about:blank'); await page.goto(URL_); await page.getByText('無法讀取專案').waitFor(); await all();
   await page.unroute('**/api/projects'); let go; await page.route('**/api/projects', (r) => { go = () => r.continue(); }); await page.goto('about:blank'); await page.goto(URL_); await until(() => !!go, true); await all(); go(); await page.locator('.card').first().waitFor();
 });
 test('視窗按鈕：和存檔有距離，窄視窗不重疊；Tab 不會停在上面；失去焦點時變淡', async () => {
@@ -380,7 +380,7 @@ test('更新：查不到時不打擾，手動檢查才說明；最新版；沒�
 });
 test('更新：按了才下載，好了就換版；取消和失敗都能繼續用', async () => {
   const s = await updates({ stages: [{ stage: 'downloading', received: 5, total: 10 }] }); await shelf(); await dlg('更新並重開').click(); await page.getByText('下載中，50%').waitFor(); await dlg('取消').click(); await until(() => s.calls.join(), 'auto,updateNow,start 1.4.1,cancel'.replace('updateNow,', ''));
-  s.stages = [{ stage: 'failed', message: '下載的檔案沒有通過驗證，已經刪掉，目前的版本沒有變。' }]; await shelf(); await dlg('更新並重開').click(); await page.getByText('沒有通過驗證').waitFor(); await dlg('關閉').last().click(); await page.locator('.card').first().click(); await page.locator('.blk').first().waitFor(); assert.ok(!s.calls.includes('install'));
+  s.stages = [{ stage: 'failed', error: 'bad-signature' }]; await shelf(); await dlg('更新並重開').click(); await page.getByText('沒有通過驗證').waitFor(); await dlg('關閉').last().click(); await page.locator('.card').first().click(); await page.locator('.blk').first().waitFor(); assert.ok(!s.calls.includes('install'));
   s.stages = [{ stage: 'ready' }]; await shelf(); await dlg('更新並重開').click(); await page.getByText('正在換成新版').waitFor(); assert.equal(s.calls.at(-1), 'install'); assert.ok(await dlg('取消').isDisabled());
 });
 test('更新：有未存的修改先問，取消就不更新；存檔後才開始下載', async () => {
@@ -396,7 +396,7 @@ test('更新：換版中按 Esc 關不掉，也改不到專案；沒換成就說
   await page.evaluate(() => document.getElementById('dialog').close()); await page.waitForTimeout(100); assert.ok(await busy.isVisible()); // 不管怎麼關掉的，都會再打開
   const r = await blk('l2').boundingBox(); await page.mouse.dblclick(r.x + r.width + 30, r.y + 10); await drag(mid(r), { x: mid(r).x + 80, y: mid(r).y }); await row('l1').locator('input').evaluate((el) => el.focus()); await page.keyboard.type('偷改'); for (const k of ['n', 'Delete', 'Control+d', 'Control+z']) await key(k);
   assert.deepEqual([await count(), await row('l1').locator('input').inputValue(), await page.evaluate(() => window.__dnlDirty())], [11, text, false]);
-  s.stages = [{ stage: 'failed', message: '還有沒存的修改，所以沒有更新。' }]; await page.getByText('還有沒存的修改，所以沒有更新').waitFor(); await dlg('關閉').click(); await row('l1').locator('input').fill('照常編輯'); await key('Escape'); assert.equal(await page.evaluate(() => window.__dnlDirty()), true);
+  s.stages = [{ stage: 'failed', error: 'unsaved' }]; await page.getByText('更新前專案又有修改').waitFor(); await dlg('關閉').click(); await row('l1').locator('input').fill('照常編輯'); await key('Escape'); assert.equal(await page.evaluate(() => window.__dnlDirty()), true);
 });
 test('更新：關視窗前再確認時，只有使用者沒同意過的修改才算；按了不存檔的不算', async () => {
   const s = await updates({ found: null }); s.stages = [{ stage: 'ready' }]; await open(); s.found = { version: '1.4.1', notes: '' }; const changed = () => page.evaluate(() => window.__dnlChanged());
@@ -1144,7 +1144,7 @@ test('存檔、備份與還原', async () => {
 });
 test('遊戲執行中（423）：取消不存、仍要存檔', async () => {
   await page.route('**/api/projects/*', async (r) => (r.request().method() === 'PUT' && !r.request().postDataJSON().force
-    ? r.fulfill({ status: 423, json: { error: 'game-running', message: '遊戲正在執行' } }) : r.continue()));
+    ? r.fulfill({ status: 423, json: { error: 'game-running' } }) : r.continue()));
   await open(); await row('l1').locator('input').fill('改'); await page.locator('#save').click(); await dlg('取消').click();
   await until(() => page.locator('#save-state').textContent(), '有修改還沒存檔'); assert.equal((await disk()).lines[0].text, '等等我們！');
   await page.locator('#save').click(); await dlg('仍要存檔').click(); await toast('已存檔'); assert.equal((await disk()).lines[0].text, '改');
@@ -1170,7 +1170,7 @@ const autosaves = async (answer = () => null) => {
   });
   return sent;
 };
-const GAME = { status: 423, json: { error: 'game-running', message: '遊戲正在執行' } };
+const GAME = { status: 423, json: { error: 'game-running' } };
 const status = () => page.locator('#save-state').textContent();
 const forward = async (sec) => { await page.clock.fastForward(sec * 1000); await page.waitForTimeout(120); };
 const gameOff = async () => !(await (await fetch(`${URL_}api/status`)).json()).gameRunning;
@@ -1231,8 +1231,8 @@ test('自動存檔：專案在別處被改過時停止，手動存檔照原本�
 });
 test('自動存檔：其他錯誤顯示在狀態，下次時間到再試；存檔途中手動存檔不會衝突', async (t) => {
   if (!await gameOff()) return t.skip('遊戲正在執行');
-  let bad = true; const sent = await autosaves(() => (bad ? { status: 500, json: { error: 'server', message: '磁碟滿了' } } : null)); await open(); await row('l1').locator('input').fill('改');
-  await forward(182); await until(status, '自動存檔失敗：磁碟滿了'); await forward(100); assert.equal(sent.length, 1); bad = false; await forward(90); await until(status, (s) => s.startsWith('已自動存檔')); assert.equal(sent.length, 2);
+  let bad = true; const sent = await autosaves(() => (bad ? { status: 500, json: { error: 'ENOSPC', detail: 112 } } : null)); await open(); await row('l1').locator('input').fill('改');
+  await forward(182); await until(status, '自動存檔失敗：磁碟空間不夠'); await forward(100); assert.equal(sent.length, 1); bad = false; await forward(90); await until(status, (s) => s.startsWith('已自動存檔')); assert.equal(sent.length, 2);
   let go; const gate = new Promise((r) => { go = r; }); let slow = false;
   await page.route('**/api/projects/*', async (r) => { if (r.request().method() === 'PUT' && r.request().postDataJSON().auto) { slow = true; await gate; } return r.fallback(); });
   await row('l1').locator('input').fill('自動存這個'); await forward(182); await until(() => slow, true); await row('l1').locator('input').fill('手動存這個'); await key('Control+s'); await page.waitForTimeout(100); go();

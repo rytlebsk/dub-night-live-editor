@@ -257,6 +257,8 @@ fn 結構檢查擋下壞資料() {
     assert_eq!(errors(vec![line("x", 0, 100, "nobody")]), 1);
     assert_eq!(errors(vec![line("x", 0, 100, "c1"), line("x", 0, 100, "c1")]), 1);
     assert!(!structure_errors(&Value::Null).is_empty());
+    // 只有代碼和用來辨認的內容，說明在畫面的語言檔
+    assert_eq!(structure_errors(&with(original(), json!({ "lines": [line("x", 100, 100, "nobody")] }))), [json!({ "code": "line-time", "text": "x" }), json!({ "code": "line-character", "text": "x" })]);
 }
 
 #[test]
@@ -264,7 +266,7 @@ fn 剛更新完還沒確認前_可以看但不能寫() {
     let s = setup();
     let (p, before) = (s.project(), fs::read(&s.file).unwrap());
     s.api.may_write.store(false, Ordering::SeqCst);
-    assert_eq!(s.put(&p["hash"], &with(p["project"].clone(), json!({ "title": "新" })), true), (503, json!({ "error": "starting", "message": "剛更新完，正在確認新版能正常使用，請稍候再試" })));
+    assert_eq!(s.put(&p["hash"], &with(p["project"].clone(), json!({ "title": "新" })), true), (503, json!({ "error": "starting" })));
     for path in ["portrait", "backups/x.json/restore"] { assert_eq!(s.send("POST", &format!("/api/projects/{ID}/{path}"), &json!({})).0, 503); }
     assert!(fs::read(&s.file).unwrap() == before && !s.backups.exists());
     assert_eq!(s.send("GET", "/api/projects", &Value::Null).0, 200);

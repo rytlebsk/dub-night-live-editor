@@ -36,12 +36,13 @@ pub struct Response {
     pub body: Vec<u8>,
 }
 
+/// 出錯時只回傳代碼，說明由畫面依語言顯示。detail 是說明裡要填的內容，例如 Windows 的錯誤編號
 #[derive(Debug)]
-struct Fail { status: u16, code: String, message: String, os: Option<i32>, logged: bool }
+struct Fail { status: u16, code: &'static str, detail: Value, os: Option<i32>, logged: bool }
 type Result<T> = std::result::Result<T, Fail>;
 
-fn fail<T>(status: u16, code: &str, message: impl Into<String>) -> Result<T> {
-    Err(Fail { status, code: code.into(), message: message.into(), os: None, logged: false })
+fn fail<T>(status: u16, code: &'static str) -> Result<T> {
+    Err(Fail { status, code, detail: Value::Null, os: None, logged: false })
 }
 
 impl From<std::io::Error> for Fail {
@@ -51,9 +52,10 @@ impl From<std::io::Error> for Fail {
             ErrorKind::PermissionDenied => "EPERM",
             ErrorKind::AlreadyExists => "EEXIST",
             ErrorKind::StorageFull => "ENOSPC",
+            _ if matches!(e.raw_os_error(), Some(32 | 33)) => "EBUSY", // 別的程式正在使用這個檔案
             _ => "server",
         };
-        Fail { status: 500, code: code.into(), message: e.to_string(), os: e.raw_os_error(), logged: false }
+        Fail { status: 500, code, detail: json!(e.raw_os_error()), os: e.raw_os_error(), logged: false }
     }
 }
 
@@ -114,12 +116,12 @@ impl Api {
         if writes { self.writing.fetch_add(1, Ordering::SeqCst); }
         let result = catch_unwind(AssertUnwindSafe(|| self.guard(req, writes)));
         if writes { self.writing.fetch_sub(1, Ordering::SeqCst); }
-        let mut res = result.unwrap_or_else(|_| fail(500, "server", "編輯器內部錯誤")).unwrap_or_else(|e| {
+        let mut res = result.unwrap_or_else(|_| fail(500, "internal")).unwrap_or_else(|e| {
             if e.status >= 500 && !e.logged { self.log.write("request-failed", &[("route", route_name(&req.path)), ("result", reason(&e))]); }
             Response {
                 status: e.status,
                 headers: vec![("Content-Type", JSON_TYPE.into())],
-                body: json::compact(&json!({ "error": e.code, "message": e.message })).into_bytes(),
+                body: json::compact(&problem(e.code, &e.detail)).into_bytes(),
             }
         });
         if req.method == "HEAD" { res.body.clear(); }
@@ -151,18 +153,18 @@ impl Api {
     }
 
     fn guard(&self, req: &Request, writes: bool) -> Result<Response> {
-        if !matches!(req.host.as_str(), "localhost" | "dnl.localhost") { return fail(403, "host", "不接受這個主機名稱"); }
-        if writes && req.headers.get("x-dnl-editor").map(String::as_str) != Some("1") { return fail(403, "origin", "不接受這個請求"); }
+        if !matches!(req.host.as_str(), "localhost" | "dnl.localhost") { return fail(403, "host"); }
+        if writes && req.headers.get("x-dnl-editor").map(String::as_str) != Some("1") { return fail(403, "origin"); }
         self.route(req)
     }
 
     fn route(&self, req: &Request) -> Result<Response> {
-        let Ok(url) = url::Url::parse(&format!("http://localhost{}", req.path)) else { return fail(400, "server", "網址不正確") };
+        let Ok(url) = url::Url::parse(&format!("http://localhost{}", req.path)) else { return fail(400, "bad-url") };
         let parts = url.path().split('/').filter(|s| !s.is_empty()).map(decode).collect::<Result<Vec<_>>>()?;
         let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
         let method = if req.method == "HEAD" { "GET" } else { req.method.as_str() };
 
-        if writes(req) && parts.get(1) == Some(&"projects") && !self.may_write.load(Ordering::SeqCst) { return fail(503, "starting", "剛更新完，正在確認新版能正常使用，請稍候再試"); }
+        if writes(req) && parts.get(1) == Some(&"projects") && !self.may_write.load(Ordering::SeqCst) { return fail(503, "starting"); }
 
         match (method, parts.as_slice()) {
             ("GET", ["api", "status"]) => ok(json!({
@@ -175,7 +177,7 @@ impl Api {
             ("POST", ["api", "log", "open"]) => { fs::create_dir_all(&self.log.dir)?; (self.open_folder)(&self.log.dir); ok(json!({})) }
             ("GET", ["api", "window"]) => ok(json!({ "maximized": (self.window)(WindowAction::Look) })),
             ("POST", ["api", "window", action]) => {
-                let action = match *action { "minimize" => WindowAction::Minimize, "maximize" => WindowAction::Maximize, "close" => WindowAction::Close, _ => return fail(404, "not-found", "沒有這個位址") };
+                let action = match *action { "minimize" => WindowAction::Minimize, "maximize" => WindowAction::Maximize, "close" => WindowAction::Close, _ => return fail(404, "no-route") };
                 ok(json!({ "maximized": (self.window)(action) }))
             }
             ("POST", ["api", "ready"]) => { (self.on_ready)(); ok(json!({})) }
@@ -195,7 +197,7 @@ impl Api {
             ("POST", ["api", "projects", id, "portrait"]) => {
                 self.load(id)?;
                 let png = raw_body(req, 8_000_000)?;
-                if !png.starts_with(b"\x89PNG\r\n\x1a\n") { return fail(400, "not-png", "頭像必須是 PNG"); }
+                if !png.starts_with(b"\x89PNG\r\n\x1a\n") { return fail(400, "not-png"); }
                 let dir = self.dir_of(id)?.join("portraits");
                 fs::create_dir_all(&dir)?;
                 let name = format!("p-{}.png", now_ms());
@@ -205,17 +207,17 @@ impl Api {
             ("GET", ["api", "projects", id, "backups"]) => { self.dir_of(id)?; ok(self.list_backups(id)) }
             ("POST", ["api", "projects", id, "backups", name, "restore"]) => {
                 self.dir_of(id)?;
-                if !name.strip_suffix(".json").is_some_and(|n| is_id(n, usize::MAX)) { return fail(400, "bad-name", "備份名稱不正確"); }
-                let Ok(bytes) = fs::read(self.backups.join(id).join(name)) else { return fail(404, "not-found", "找不到備份") };
+                if !name.strip_suffix(".json").is_some_and(|n| is_id(n, usize::MAX)) { return fail(400, "bad-name"); }
+                let Ok(bytes) = fs::read(self.backups.join(id).join(name)) else { return fail(404, "no-backup") };
                 let b = body(req, 5_000_000)?;
                 match json::parse(&String::from_utf8_lossy(&bytes)) {
                     Ok(project) => self.noted("restore", id, &[], || self.store(id, &project, &b, false)),
-                    Err(_) => fail(500, "server", "這份備份不是有效的 JSON"),
+                    Err(_) => fail(500, "broken-backup"),
                 }
             }
-            _ if req.method != "GET" && !(req.method == "HEAD" && parts.is_empty()) => fail(404, "not-found", "沒有這個位址"),
+            _ if req.method != "GET" && !(req.method == "HEAD" && parts.is_empty()) => fail(404, "no-route"),
             (_, ["media", id, rest @ ..]) if rest.len() == 1 || (rest.len() == 2 && rest[0] == "portraits") => {
-                if !is_media_name(rest[rest.len() - 1]) { return fail(404, "not-found", "找不到檔案"); }
+                if !is_media_name(rest[rest.len() - 1]) { return fail(404, "no-file"); }
                 let mut file = self.dir_of(id)?;
                 file.extend(rest);
                 send_file(req, &file)
@@ -224,7 +226,7 @@ impl Api {
                 let name = if rest.is_empty() { "index.html".into() } else { rest.join("/") };
                 let Some(bytes) = (self.ui)(&name) else {
                     let is_asset = name.rsplit_once('.').is_some_and(|(n, ext)| is_id(n, usize::MAX) && matches!(ext, "js" | "css" | "png"));
-                    return fail(404, "not-found", if is_asset { "找不到檔案" } else { "沒有這個位址" });
+                    return fail(404, if is_asset { "no-file" } else { "no-route" });
                 };
                 let len = bytes.len();
                 Ok(Response { status: 200, headers: file_headers(&name, len), body: bytes })
@@ -234,15 +236,11 @@ impl Api {
 
     fn update(&self, method: &str, what: &str, req: &Request) -> Result<Response> {
         let Some(updater) = self.updater.as_ref().filter(|u| u.supported()) else {
-            return if method == "POST" && what == "check" { ok(json!({ "supported": false, "found": null })) } else { fail(404, "not-found", "這一版沒有自動更新") };
+            return if method == "POST" && what == "check" { ok(json!({ "supported": false, "found": null })) } else { fail(404, "no-update") };
         };
-        let failed = |e: http::Error| fail(502, e.code, update_message(e.code));
+        let failed = |e: http::Error| fail(502, e.code);
         match (method, what) {
-            ("GET", "") => {
-                let mut state = updater.progress();
-                if let Some(code) = state["error"].as_str() { state["message"] = update_message(code).into(); }
-                ok(state)
-            }
+            ("GET", "") => ok(updater.progress()),
             ("POST", "check") => match updater.check(body(req, 1000)?.get("auto") == Some(&Value::Bool(true))) {
                 Ok(found) => ok(json!({ "supported": true, "found": found })),
                 Err(e) => failed(e).map_err(|f: Fail| Fail { logged: true, ..f }),
@@ -251,23 +249,23 @@ impl Api {
             ("POST", "start") => match updater.start(body(req, 1000)?.get("version").and_then(Value::as_str).unwrap_or("")) { Ok(()) => ok(json!({})), Err(e) => failed(e) },
             ("POST", "cancel") => { updater.cancel(); ok(json!({})) }
             ("POST", "install") => match (self.install)() { Ok(()) => ok(json!({})), Err(e) => failed(e).map_err(|f: Fail| Fail { logged: true, ..f }) },
-            _ => fail(404, "not-found", "沒有這個位址"),
+            _ => fail(404, "no-route"),
         }
     }
 
     fn dir_of(&self, id: &str) -> Result<PathBuf> {
-        if is_id(id, 64) { Ok(self.projects.join(id)) } else { fail(400, "bad-id", "專案編號不正確") }
+        if is_id(id, 64) { Ok(self.projects.join(id)) } else { fail(400, "bad-id") }
     }
 
     fn load(&self, id: &str) -> Result<Project> {
         let bytes = match fs::read(self.dir_of(id)?.join("project.json")) {
-            Err(e) if e.kind() == ErrorKind::NotFound => return fail(404, "not-found", "找不到這個專案"),
+            Err(e) if e.kind() == ErrorKind::NotFound => return fail(404, "not-found"),
             other => other?,
         };
         let text = String::from_utf8_lossy(&bytes).into_owned();
         match json::parse(&text) {
             Ok(data) => Ok(Project { hash: hash_of(&text), text, data }),
-            Err(_) => fail(422, "broken", "project.json 不是有效的 JSON"),
+            Err(_) => fail(422, "broken"),
         }
     }
 
@@ -287,11 +285,11 @@ impl Api {
         let queue = self.queues.lock().unwrap_or_else(PoisonError::into_inner).entry(id.into()).or_default().clone();
         let _turn = queue.lock().unwrap_or_else(PoisonError::into_inner);
         let errors = structure_errors(edited);
-        if !errors.is_empty() { return fail(400, "invalid", errors[..errors.len().min(3)].join("；")); }
+        if !errors.is_empty() { return Err(Fail { status: 400, code: "invalid", detail: errors[..errors.len().min(3)].into(), os: None, logged: false }); }
         let disk = self.load(id)?;
-        if options.get("base").and_then(Value::as_str) != Some(&disk.hash) { return fail(409, "changed", "這個專案在別的地方被改過了"); }
+        if options.get("base").and_then(Value::as_str) != Some(&disk.hash) { return fail(409, "changed"); }
         let force = options.get("force") == Some(&Value::Bool(true)) && !auto; // 自動存檔不能強制寫入
-        if !force && (self.game_running)() { return fail(423, "game-running", "遊戲正在執行"); }
+        if !force && (self.game_running)() { return fail(423, "game-running"); }
         let mut project = overlay(disk.data.as_object().unwrap_or(&Map::new()), edited);
         project.insert("editedAt".into(), now_ms().into());
         let project = Value::Object(project);
@@ -322,12 +320,12 @@ impl Api {
         for e in fs::read_dir(&self.projects).into_iter().flatten().flatten() {
             let id = e.file_name().to_string_lossy().into_owned();
             if !e.file_type().is_ok_and(|t| t.is_dir()) || !is_id(&id, 64) { continue; }
-            let error = match self.load(&id) {
-                Ok(p) => match summary(&id, &p.data) { Some(s) => { out.push(s); continue } None => "專案內容不完整".to_owned() },
+            let problem = match self.load(&id) {
+                Ok(p) => match summary(&id, &p.data) { Some(s) => { out.push(s); continue } None => problem("incomplete", &Value::Null) },
                 Err(e) if e.code == "not-found" => continue,
-                Err(e) => e.message,
+                Err(e) => problem(e.code, &e.detail),
             };
-            out.push(json!({ "id": id, "title": id, "error": error }));
+            out.push(json!({ "id": id, "title": id, "problem": problem }));
         }
         let when = |p: &Value| p.get("editedAt").and_then(Value::as_f64).unwrap_or(0.0);
         out.sort_by(|a, b| when(b).total_cmp(&when(a)));
@@ -352,26 +350,16 @@ impl Api {
         let at = match self.load(id)?.data.get("thumbnailMs") { Some(Value::Number(n)) => json::number(n), _ => "undefined".into() };
         let thumbs = self.projects.join("..").join("thumbs");
         [thumbs.join(format!("edit-{id}-at-{at}.jpg")), self.dir_of(id)?.join("workshop-preview.jpg"), thumbs.join(format!("editor-test-{id}.jpg"))]
-            .into_iter().find(|f| f.exists()).map_or_else(|| fail(404, "no-thumb", "沒有縮圖"), Ok)
+            .into_iter().find(|f| f.exists()).map_or_else(|| fail(404, "no-thumb"), Ok)
     }
 }
 
-fn update_message(code: &str) -> &'static str {
-    match code {
-        "offline" => "連不上 GitHub，請確認網路後再試一次。",
-        "interrupted" => "下載中斷了，請再試一次。",
-        "read-only" => "編輯器所在的資料夾不能寫入，沒辦法自動更新。請到下載頁下載新版。",
-        "disk-full" => "磁碟空間不夠，沒辦法更新。清出一些空間後再試一次。",
-        "disk" => "寫入磁碟時出錯，沒有更新。",
-        "bad-signature" | "bad-version" => "下載的檔案沒有通過驗證，已經刪掉，目前的版本沒有變。",
-        "unsaved" => "更新前專案又有修改，還沒存檔，所以沒有更新。請先存檔，再更新一次。",
-        "no-answer" => "沒辦法確認修改都存好了，所以沒有更新，目前的版本沒有變。請先存檔，再更新一次。",
-        "handover" => "沒辦法開始換成新版，目前的版本沒有變。",
-        _ => "GitHub 上的更新資料讀不出來，請晚點再試。",
-    }
+/// 給畫面的錯誤：代碼，加上說明裡要填的內容
+fn problem(code: &str, detail: &Value) -> Value {
+    if detail.is_null() { json!({ "error": code }) } else { json!({ "error": code, "detail": detail }) }
 }
 
-fn reason(e: &Fail) -> String { e.os.map_or_else(|| e.code.clone(), |n| format!("{}/{n}", e.code)) }
+fn reason(e: &Fail) -> String { e.os.map_or_else(|| e.code.into(), |n| format!("{}/{n}", e.code)) }
 
 /// 畫面送來的錯誤種類，例如 `TypeError` 或 `ApiError/offline`。不是這種格式就不寫，免得記到專案內容
 fn error_kind(s: &str) -> &str {
@@ -434,12 +422,12 @@ fn ok(data: Value) -> Result<Response> {
 fn writes(req: &Request) -> bool { !matches!(req.method.as_str(), "GET" | "HEAD") }
 
 fn raw_body(req: &Request, limit: usize) -> Result<&[u8]> {
-    if req.body.len() > limit { fail(413, "too-large", "資料太大") } else { Ok(&req.body) }
+    if req.body.len() > limit { fail(413, "too-large") } else { Ok(&req.body) }
 }
 
 fn body(req: &Request, limit: usize) -> Result<Value> {
     json::parse(&String::from_utf8_lossy(raw_body(req, limit)?))
-        .or_else(|_| fail(400, "bad-json", "內容不是有效的 JSON"))
+        .or_else(|_| fail(400, "bad-json"))
 }
 
 /// decodeURIComponent：壞掉的 % 編碼視為錯誤
@@ -448,11 +436,11 @@ fn decode(part: &str) -> Result<String> {
     while i < src.len() {
         if src[i] != b'%' { out.push(src[i]); i += 1; continue; }
         let hex = src.get(i + 1..i + 3).filter(|h| h.iter().all(u8::is_ascii_hexdigit)).and_then(|h| std::str::from_utf8(h).ok());
-        let Some(hex) = hex else { return fail(400, "server", "網址不正確") };
+        let Some(hex) = hex else { return fail(400, "bad-url") };
         out.push(u8::from_str_radix(hex, 16).unwrap_or(0));
         i += 3;
     }
-    String::from_utf8(out).or_else(|_| fail(400, "server", "網址不正確"))
+    String::from_utf8(out).or_else(|_| fail(400, "bad-url"))
 }
 
 fn is_media_name(name: &str) -> bool {
@@ -502,7 +490,7 @@ fn parse_range(header: Option<&String>) -> Option<(Option<i64>, Option<i64>)> {
 }
 
 fn send_file(req: &Request, path: &Path) -> Result<Response> {
-    let Some(size) = fs::metadata(path).ok().filter(|m| m.is_file()).map(|m| m.len() as i64) else { return fail(404, "not-found", "找不到檔案") };
+    let Some(size) = fs::metadata(path).ok().filter(|m| m.is_file()).map(|m| m.len() as i64) else { return fail(404, "no-file") };
     let (mut start, mut end, mut status) = (0, size - 1, 200);
     if let Some(range) = parse_range(req.headers.get("range")) {
         match range {

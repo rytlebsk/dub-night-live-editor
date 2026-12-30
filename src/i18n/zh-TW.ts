@@ -461,15 +461,63 @@ export default {
     installing: '正在換成新版，編輯器會自動重新開啟。',
     progressLabel: '下載進度', // 給螢幕閱讀器
     notDone: '沒有更新',
-    unknownFailure: '沒有更新成功',
     rolledBackTitle: '已換回原本的版本',
     rolledBackText: '新版 {version} 沒有順利開啟，所以換回原本的版本。你的專案、備份和設定都沒有變。可以在「設定」的「問題回報」告訴我們。',
   },
 
-  /* ========== 出錯時的說明 ========== */
+  /* ========== 出錯時的說明，左邊是錯誤代碼 ========== */
+  // 常常接在別的句子後面，例如「自動存檔失敗：磁碟空間不夠」，所以句尾不加句號
   errors: {
-    offline: '連不上編輯器的伺服器，請確認它的視窗還開著',
-    unknown: '錯誤 {status}',
+    unknown: '錯誤 {code}', // 沒有列在這裡的代碼
+    separator: '；', // 同時有好幾個問題時，中間的符號
+    disconnected: '連不上編輯器的伺服器，請確認它的視窗還開著',
+    internal: '編輯器內部錯誤',
+    'bad-id': '專案編號不正確',
+    'not-found': '找不到這個專案',
+    broken: 'project.json 不是有效的 JSON',
+    incomplete: '專案內容不完整',
+    changed: '這個專案在別的地方被改過了',
+    'game-running': '遊戲正在執行',
+    starting: '剛更新完，正在確認新版能正常使用，請稍候再試',
+    'no-backup': '找不到備份',
+    'broken-backup': '這份備份不是有效的 JSON',
+    'too-large': '資料太大',
+    // 讀寫檔案時 Windows 給的錯誤
+    ENOENT: '找不到檔案或資料夾',
+    EPERM: '沒有權限讀寫這個檔案或資料夾',
+    EEXIST: '已經有同名的檔案',
+    ENOSPC: '磁碟空間不夠',
+    EBUSY: '檔案正被其他程式使用',
+    server: '讀寫檔案時出錯（Windows 錯誤 {detail}）', // detail 是錯誤編號
+  },
+  invalid: { // 專案內容有問題，存下去遊戲會打不開，所以沒有存。text 是那句台詞的開頭
+    'not-object': '專案不是物件',
+    'no-title': '缺少標題',
+    'no-characters': '至少要有一個角色',
+    'no-lines': '缺少台詞清單',
+    'character-id': '角色 id 格式不對',
+    'character-id-twice': '角色 id 重複：{id}',
+    'character-name': '角色缺少名稱',
+    'character-color': '角色顏色格式不對',
+    'character-portrait': '角色頭像路徑不對',
+    'line-id': '台詞「{text}」缺少 id',
+    'line-id-twice': '台詞「{text}」的 id 重複',
+    'line-text': '台詞「{text}」缺少文字',
+    'line-time': '台詞「{text}」時間不正確',
+    'line-character': '台詞「{text}」的角色不存在',
+  },
+  updateErrors: { // 檢查更新或更新失敗的原因
+    unreadable: 'GitHub 上的更新資料讀不出來，請晚點再試。', // 沒有列在這裡的代碼
+    offline: '連不上 GitHub，請確認網路後再試一次。',
+    interrupted: '下載中斷了，請再試一次。',
+    'read-only': '編輯器所在的資料夾不能寫入，沒辦法自動更新。請到下載頁下載新版。',
+    'disk-full': '磁碟空間不夠，沒辦法更新。清出一些空間後再試一次。',
+    disk: '寫入磁碟時出錯，沒有更新。',
+    'bad-signature': '下載的檔案沒有通過驗證，已經刪掉，目前的版本沒有變。',
+    'bad-version': '下載的檔案沒有通過驗證，已經刪掉，目前的版本沒有變。',
+    unsaved: '更新前專案又有修改，還沒存檔，所以沒有更新。請先存檔，再更新一次。',
+    'no-answer': '沒辦法確認修改都存好了，所以沒有更新，目前的版本沒有變。請先存檔，再更新一次。',
+    handover: '沒辦法開始換成新版，目前的版本沒有變。',
   },
 
   /* ========== 分類（專案資訊），照遊戲裡的說法 ========== */

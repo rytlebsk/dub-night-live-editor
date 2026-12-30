@@ -1,7 +1,7 @@
 import { ref, watch } from 'vue';
 import UpdateDialog from '../components/dialogs/UpdateDialog.vue';
 import UpdateProgress from '../components/dialogs/UpdateProgress.vue';
-import { api, messageOf, type Release } from '../lib/api';
+import { api, codeOf, updateProblem, type Release } from '../lib/api';
 import { record } from '../lib/log';
 import { hold } from './autosave';
 import { ask, current, openDialog } from './dialogs';
@@ -69,5 +69,5 @@ async function tellFailure(title: string, text: string) {
 
 export async function checkNow(): Promise<{ supported: boolean; found: Release | null } | string> {
   record('checkUpdate');
-  try { return await api.checkUpdate(false); } catch (e) { return messageOf(e); }
+  try { return await api.checkUpdate(false); } catch (e) { return updateProblem(codeOf(e) ?? ''); }
 }
