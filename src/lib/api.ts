@@ -12,7 +12,7 @@ export interface ProjectSummary {
 }
 export interface Backup { name: string; editedAt: number; title: string; lines: number; characters: number }
 export interface About { version: string; windows: string; webview2: string; update?: { outcome: 'done' | 'failed'; version: string } }
-export interface Release { version: string; notes: string }
+export interface Release { version: string; notes: string; notesByLanguage?: Record<string, string> }
 export interface UpdateProgress { stage: 'idle' | 'downloading' | 'ready' | 'installing' | 'failed'; received: number; total: number; error?: string | null }
 export type WindowAction = 'minimize' | 'maximize' | 'close';
 export interface Stored { project: Project; hash: string }

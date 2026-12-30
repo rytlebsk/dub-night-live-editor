@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { latest, readNotes } from './notes.mjs';
 import { KEY_FILE, PUBLIC_FILE, askPassword, root, signer, stop } from './signing.mjs';
 
 const { name, version } = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
@@ -13,15 +14,15 @@ const key = (await read(PUBLIC_FILE, '找不到公鑰。')).toString('utf8').tri
 if (!key) stop('還沒有公鑰。請先執行 npm run key，再重新執行 npm run release。');
 if (!bytes.includes(key)) stop('這個 exe 裡沒有目前的公鑰，簽了也不能更新。請重新執行 npm run release。');
 await read(KEY_FILE, `找不到私鑰：${KEY_FILE}\n換過電腦的話，請把備份放回這個位置。`);
-const [first, ...notes] = (await read(path.join(root, 'dev', '更新內容.txt'), '找不到 dev/更新內容.txt。')).toString('utf8').replace(/^\uFEFF/, '').split(/\r?\n/);
-if (first.trim() !== version) stop(`dev/更新內容.txt 的第一行是 ${first.trim()}，和這次的版本 ${version} 不同，請先更新內容。`);
+// 要密碼之前就先檢查，不用白簽一次
+const info = await readNotes(path.join(root, 'dev'), version).then((texts) => latest(version, texts)).catch((e) => stop(e.message));
 
 await fs.rm(sig, { force: true });
 if (!signer(['sign', '-f', KEY_FILE, '--app-version', version, exe], await askPassword(`替 ${version} 簽名。密碼：`))) stop('簽名沒有成功，請確認密碼。');
 const text = Buffer.from(await fs.readFile(sig, 'utf8'), 'base64').toString('utf8');
 if (!verify(text)) { await fs.rm(sig, { force: true }); stop('簽章和編輯器裡的公鑰不符，可能用錯了私鑰。簽章已經刪掉。'); }
 await fs.writeFile(sig, text);
-await fs.writeFile(path.join(dist, 'latest.json'), `${JSON.stringify({ version, notes: notes.join('\n').trim() }, null, 2)}\n`);
+await fs.writeFile(path.join(dist, 'latest.json'), info);
 console.log(`\n簽好了，也確認過編輯器認得這個簽章。發布時一起上傳：\n  ${name}-${version}-win-x64.zip\n  ${path.basename(exe)}\n  ${path.basename(sig)}\n  latest.json`);
 
 // 和編輯器做一樣的檢查：檔案的簽章，以及包含版本的說明

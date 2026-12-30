@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { ref, shallowRef } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import { updateProblem, type Release } from '../../../lib/api';
 import { AUTOSAVE_MINUTES, settings } from '../../../state/settings';
 import { checkNow, openDownloads } from '../../../state/updates';
-import { t } from '../../../i18n';
+import { choices, t } from '../../../i18n';
 
 defineEmits<{ done: [found: Release] }>();
+// 選過的語言已經沒有時，實際上是跟著 Windows，選單也這樣顯示
+const picked = computed({ get: () => (choices.value.some((c) => c.code === settings.language) ? settings.language : ''), set: (code) => { settings.language = code; } });
 const status = shallowRef<() => string>(() => ''), found = ref<Release | null>(null), checking = ref(false), manual = ref(false);
 async function check() {
   checking.value = true; status.value = () => t('settings.checking'); found.value = null; manual.value = false;
@@ -19,6 +21,13 @@ async function check() {
 </script>
 
 <template>
+  <div class="option">
+    <label for="language">{{ t('settings.language') }}</label>
+    <select id="language" v-model="picked">
+      <option value="">{{ t('settings.followWindows') }}</option>
+      <option v-for="c in choices" :key="c.code" :value="c.code" :lang="c.code">{{ c.name }}</option>
+    </select>
+  </div>
   <div class="option">
     <label for="autosave">{{ t('settings.autosave') }}</label>
     <select id="autosave" v-model="settings.autosave" aria-describedby="autosave-note">

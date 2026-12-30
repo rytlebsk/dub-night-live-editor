@@ -4,7 +4,7 @@ use crate::api::now_ms;
 use crate::http::{self, error, Error};
 use crate::log::Log;
 use minisign_verify::{PublicKey, Signature};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -132,11 +132,13 @@ impl Updater {
     /// 按了「稍後」：明天檢查之前不再提
     pub fn later(&self) { self.remember(now_ms(), &Value::Null); }
 
-    /// 只留比目前新的版本，和純文字的說明
+    /// 只留比目前新的版本，和純文字的說明。notesByLanguage 是各種語言的說明，畫面依介面語言選
     fn clean(&self, info: &Value) -> Option<Value> {
         let v = info.get("version")?.as_str().filter(|v| self.newer(v))?;
-        let notes: String = info.get("notes").and_then(Value::as_str).unwrap_or("").chars().filter(|c| *c == '\n' || !c.is_control()).take(NOTES_MAX).collect();
-        Some(json!({ "version": v, "notes": notes.trim() }))
+        let languages: Map<String, Value> = info.get("notesByLanguage").and_then(Value::as_object).into_iter().flatten()
+            .filter(|(code, _)| code.len() <= 20 && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+            .map(|(code, text)| (code.clone(), plain(text))).filter(|(_, text)| !text.is_empty()).map(|(code, text)| (code, text.into())).collect();
+        Some(json!({ "version": v, "notes": info.get("notes").map(plain).unwrap_or_default(), "notesByLanguage": languages }))
     }
 
     pub fn progress(&self) -> Value {
@@ -235,6 +237,11 @@ impl Updater {
         self.files().tidy(&self.running);
         *self.job() = Job { stage: "failed", error: Some(e), ..Job::default() };
     }
+}
+
+fn plain(text: &Value) -> String {
+    let text: String = text.as_str().unwrap_or("").chars().filter(|c| *c == '\n' || !c.is_control()).take(NOTES_MAX).collect();
+    text.trim().into()
 }
 
 fn reason(e: &Error) -> String { if e.detail.is_empty() { e.code.into() } else { format!("{}/{}", e.code, e.detail) } }

@@ -1,10 +1,12 @@
 // 語言檔的檢查：每種語言的項目和變數一致、程式裡沒有直接寫的文字、後端的代碼都有說明。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { addLanguage, choices, closest, language, list, lookup, setLanguage, t, timeOfDay } from '../src/i18n/index.ts';
+import { latest, readNotes } from '../dev/notes.mjs';
+import { addLanguage, choices, closest, language, list, localized, lookup, setLanguage, t, timeOfDay } from '../src/i18n/index.ts';
 import { LOCALES } from '../src/i18n/locales.ts';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), at = (...p) => path.join(ROOT, ...p);
@@ -100,6 +102,25 @@ test('切換語言：缺少的用英文、再來是繁體中文；數量的寫�
   setLanguage('ru'); assert.deepEqual([language.value, t('common.save'), t('common.close'), t('common.cancel')], ['ru', 'Сохранить', 'Close', '取消']);
   assert.deepEqual([1, 3, 5, 11, 21, 22, 112].map(lines), ['1 реплика', '3 реплики', '5 реплик', '11 реплик', '21 реплика', '22 реплики', '112 реплик']);
   setLanguage('en'); assert.deepEqual([0, 1, 2].map(lines), ['0 lines', '1 line', '2 lines']); assert.equal(list(['a', 'b']), 'a, b'); assert.match(timeOfDay(new Date(2026, 0, 1, 15, 5)), /^15:05$/);
+  // 更新說明：介面的語言、英文，都沒有就由畫面用 notes
+  assert.deepEqual([localized({ en: 'a', ru: 'b' }), localized({ ru: 'b' }), localized({}), localized()], ['a', undefined, undefined, undefined]);
+  setLanguage('ru'); assert.deepEqual([localized({ en: 'a', ru: 'b' }), localized({ en: 'a', ru: '' })], ['b', 'a']);
+  setLanguage('xx'); assert.equal(language.value, closest(navigator.language, ['zh-TW', 'en', 'ru'])); // 已經沒有的語言：跟著 Windows
   setLanguage('zh-TW'); assert.equal(lines(1), '1 句');
   assert.equal(lookup('errors.server', {}), '讀寫檔案時出錯（Windows 錯誤 {detail}）'); assert.equal(lookup('errors.toString'), undefined);
+});
+
+test('更新說明：每個檔案的版本都要對，太長或太大就停下', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dnl-notes-')), put = (name, text) => fs.writeFileSync(path.join(dir, name), text);
+  try {
+    await assert.rejects(readNotes(dir, '1.5.0'), /找不到/);
+    put('更新內容.txt', '\uFEFF1.5.0\r\n- 多語言\r\n- 修正\r\n'); put('更新內容.en.txt', '1.5.0\n- Languages\n'); put('說明.txt', 'x');
+    const texts = await readNotes(dir, '1.5.0');
+    assert.deepEqual(JSON.parse(latest('1.5.0', texts)), { version: '1.5.0', notes: '- 多語言\n- 修正', notesByLanguage: { 'zh-TW': '- 多語言\n- 修正', en: '- Languages' } });
+    put('更新內容.ja.txt', '1.4.0\n- 古い'); await assert.rejects(readNotes(dir, '1.5.0'), /更新內容\.ja\.txt 的第一行是 1\.4\.0/);
+  } finally { fs.rmSync(dir, { recursive: true }); }
+  assert.throws(() => latest('1.5.0', { 'zh-TW': '長'.repeat(4001) }), /zh-TW 的更新說明超過 4000 字/);
+  const full = Object.fromEntries(['zh-TW', 'ja', 'ko', 'zh-CN', 'ru'].map((c) => [c, '長'.repeat(4000)])); // 5 × 12 KB
+  assert.throws(() => latest('1.5.0', full), /超過 48 KB/);
+  assert.ok(Buffer.byteLength(latest('1.5.0', { 'zh-TW': '長'.repeat(4000), en: 'x'.repeat(4000) })) < 48 * 1024);
 });

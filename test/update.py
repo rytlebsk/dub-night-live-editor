@@ -2,7 +2,7 @@
 
 編譯兩個只差版本號的測試版（公鑰是這裡產生的拋棄式測試金鑰，來源是本機的假伺服器），再走：
 舊版 → 新版、新版開不起來 → 換回舊版、各種失敗和中途被強制關閉。只用 test/demo 的複製品，資料夾含中文和空格。"""
-import base64, hashlib, http.server, json, os, shutil, subprocess, sys, threading, time
+import _winapi, base64, hashlib, http.server, io, json, os, shutil, subprocess, sys, tarfile, threading, time
 from pathlib import Path
 import psutil
 import win
@@ -33,12 +33,21 @@ if not pub.exists():
     made = Path(os.environ['TEMP']) / f'dnl-test-{os.getpid()}'
     shutil.copy(made / 'test.key', key); shutil.rmtree(made)
 
-def build(version):
+def build(version, root=ROOT, out=None):
     env = {**os.environ, 'DNL_VERSION': version, 'DNL_UPDATE_BASE': f'http://127.0.0.1:{PORT}/releases', 'DNL_UPDATE_KEY': pub.read_text().strip(), 'CARGO_TARGET_DIR': str(ROOT / 'src-tauri/target/update-test')}
-    run = subprocess.run(['node', 'dev/build.mjs'], cwd=ROOT, env=env, capture_output=True, text=True, encoding='utf8', errors='replace')
+    run = subprocess.run(['node', 'dev/build.mjs'], cwd=root, env=env, capture_output=True, text=True, encoding='utf8', errors='replace')
     if run.returncode: sys.exit(run.stdout[-2000:] + run.stderr[-3000:])
-    shutil.copy(ROOT / 'src-tauri/target/update-test/release' / f'{NAME}.exe', CACHE / f'{version}.exe')
-if '--no-build' not in sys.argv: build(OLD); build(NEW)
+    shutil.copy(ROOT / 'src-tauri/target/update-test/release' / f'{NAME}.exe', out or CACHE / f'{version}.exe')
+# 公開過的 1.4.0，用當時的原始碼編譯，只換掉來源和公鑰。確認已經裝好的人更新得到新版
+FIRST, first_exe = '9a4d3ca', CACHE / '1.4.0 公開版.exe'
+def build_first():
+    source = CACHE / FIRST
+    if not source.exists():
+        source.mkdir(); packed = subprocess.run(['git', 'archive', FIRST], cwd=ROOT, check=True, capture_output=True).stdout
+        with tarfile.open(fileobj=io.BytesIO(packed)) as t: t.extractall(source, filter='data')
+        _winapi.CreateJunction(str(ROOT / 'node_modules'), str(source / 'node_modules'))
+    build('1.4.0', source, first_exe)
+if '--no-build' not in sys.argv: build_first(); build(OLD); build(NEW)
 # 一直不說「開好了」的新版
 hang = CACHE / 'hang.exe'; (CACHE / 'hang.rs').write_text('fn main() { std::thread::sleep(std::time::Duration::from_secs(600)); }')
 subprocess.run(['rustc', '-o', str(hang), str(CACHE / 'hang.rs')], check=True)
@@ -63,19 +72,20 @@ class Releases(http.server.BaseHTTPRequestHandler):
 server = http.server.ThreadingHTTPServer(('127.0.0.1', PORT), Releases); server.daemon_threads = True
 threading.Thread(target=server.serve_forever, daemon=True).start()
 
-def publish(version, exe, signature=None):
+def publish(version, exe, signature=None, notes={'zh-TW': '- 測試更新', 'en': '- Test update'}):
     files.clear(); how.clear()
     work = CACHE / 'sign.exe'; shutil.copy(exe, work)
     code = "import {signer} from './dev/signing.mjs'; process.exit(signer(['sign','-f',process.argv[1],'--app-version',process.argv[2],process.argv[3]], process.argv[4]) ? 0 : 1)"
     subprocess.run(['node', '--input-type=module', '-e', code, str(key), signature or version, str(work), PASSWORD], cwd=ROOT, check=True)
+    latest = subprocess.run(['node', '--input-type=module', '-e', "import {readFileSync} from 'node:fs'; import {latest} from './dev/notes.mjs'; process.stdout.write(latest(process.argv[1], JSON.parse(readFileSync(0, 'utf8'))))", version], input=json.dumps(notes).encode(), cwd=ROOT, check=True, capture_output=True).stdout
     path = f'download/v{version}/dub-night-live-editor-{version}-win-x64.exe'
-    files.update({'latest/download/latest.json': json.dumps({'version': version, 'notes': '- 測試更新'}).encode(), path: Path(exe).read_bytes(), path + '.sig': base64.b64decode((CACHE / 'sign.exe.sig').read_text())})
+    files.update({'latest/download/latest.json': latest, path: Path(exe).read_bytes(), path + '.sig': base64.b64decode((CACHE / 'sign.exe.sig').read_text())})
 
 class Place:
     """一個乾淨的資料夾，放舊版、專案、備份和紀錄"""
-    def __init__(self, name):
+    def __init__(self, name, exe=None):
         self.dir = T / name; self.exe = self.dir / f'{NAME}.exe'; self.old = self.dir / f'{NAME}（舊版 {OLD}）.exe'
-        shutil.copytree(ROOT / 'test/demo', self.dir / 'editor-projects' / ID); shutil.copy(old_exe, self.exe)
+        shutil.copytree(ROOT / 'test/demo', self.dir / 'editor-projects' / ID); shutil.copy(exe or old_exe, self.exe)
         self.file = self.dir / 'editor-projects' / ID / 'project.json'
         self.port = free()
         self.env = {'WEBVIEW2_USER_DATA_FOLDER': str(self.dir / 'webview'), 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS': f'--remote-debugging-port={self.port} --remote-allow-origins=* --mute-audio'}
@@ -143,6 +153,13 @@ try:
     log = place.log(); steps = ['update-check how=auto result=found/1.4.1', 'update-download version=1.4.1 result=ok', 'update-install version=1.4.1 result=ok', 'exit why=update', 'update-swap version=1.4.1 result=ok', 'start version=1.4.1', 'update-done version=1.4.1 result=ok']
     at = [log.find(s) for s in steps]; ok('紀錄依序寫下過程', -1 not in at and at == sorted(at), at)
     ok('紀錄沒有專案內容和使用者名稱', not [w for w in (os.environ['USERNAME'], os.environ['COMPUTERNAME'], '更新前', '測試專案', str(T)) if w.lower() in log.lower()])
+
+    # 公開過的 1.4.0 → 新版，說明有很多語言、接近大小上限
+    many = {'zh-TW': '- 給舊版看的說明', **{c: 'x' * 3900 for c in ('en', 'ja', 'ko', 'zh-CN', 'de', 'ru', 'es', 'fr', 'it', 'pt', 'pl')}}
+    publish(NEW, new_exe, notes=many); size = len(files['latest/download/latest.json']); place = Place('公開過的 1.4.0', first_exe); place.start(); page = place.page()
+    ok('公開過的 1.4.0 讀得懂多語言的 latest.json', size > 40000 and ask(page, NEW) and page.js("document.querySelector('#dialog .notes').textContent") == '- 給舊版看的說明', f'{size} 位元組'); update_now(page)
+    ok('公開過的 1.4.0 更新到新版', version_of(place, NEW) and sha(place.exe) == sha(new_exe) and sha(place.old) == sha(first_exe), place.exes()); place.close()
+    place.start(); place.page(); ok('1.4.0 留下的舊版由新版收拾', until(lambda: place.exes() == [place.exe.name], 10), place.exes()); place.close()
 
     # 新版一開就結束 → 換回舊版
     publish(BAD, SYSTEM / 'PING.EXE'); place = Place('新版 馬上結束'); place.start(); page = place.page(); ask(page, BAD); update_now(page); time.sleep(2)

@@ -132,6 +132,19 @@ test('切換語言馬上生效，不影響還沒存的修改、選取、播放�
   assert.deepEqual((await page.evaluate(inspect)).left, []);
   // 重新開啟後記得選擇；改回空的就跟著 Windows
   await page.evaluate(() => { window.__dnlDirty = null; }); const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('dnl-settings')).language); assert.equal(saved, 'en');
-  await use(''); assert.equal(await page.evaluate(() => document.documentElement.lang), 'zh-TW'); assert.deepEqual(page.errors, []);
+  // 用設定裡的選單切換，焦點留在選單上
+  const menu = page.locator('#language'); assert.deepEqual(await menu.locator('option').allTextContents().then((all) => all.slice(1)), ['繁體中文', await page.evaluate(() => window.__languages.en), '日本語']); assert.equal(await menu.inputValue(), 'en');
+  await menu.focus(); await menu.selectOption('ja'); assert.equal(await page.evaluate(() => `${document.documentElement.lang} ${document.activeElement.id}`), 'ja language'); assert.equal(await text('#save'), 'ほぞん');
+  await menu.selectOption(''); assert.deepEqual([await page.evaluate(() => document.documentElement.lang), await text('#language option'), await text('#save')], ['zh-TW', '跟著 Windows', '存檔']);
+  await use('xx'); assert.equal(await menu.inputValue(), ''); assert.equal(await page.evaluate(() => document.documentElement.lang), 'zh-TW'); await use(''); assert.deepEqual(page.errors, []);
   await page.context().close();
+});
+
+test('更新說明跟著介面語言：沒有這種語言用英文，再沒有就用 notes，一律純文字', async () => {
+  const page = await start('ja-JP'), found = { version: '9.9.9', notes: 'plain notes', notesByLanguage: { en: 'English <b id="evil">x</b>', ja: '日本語の説明' } };
+  await page.route('**/api/update/**', (r) => r.fulfill({ json: { supported: true, found } }));
+  const shown = async () => { await page.goto('about:blank'); await page.goto(URL_); await page.locator('#dialog .notes').waitFor(); return page.locator('#dialog .notes').textContent(); };
+  assert.equal(await shown(), '日本語の説明'); delete found.notesByLanguage.ja; assert.equal(await shown(), 'English <b id="evil">x</b>'); assert.equal(await page.locator('#evil').count(), 0);
+  found.notesByLanguage = {}; assert.equal(await shown(), 'plain notes'); delete found.notesByLanguage; assert.equal(await shown(), 'plain notes');
+  assert.deepEqual(page.errors, []); await page.context().close();
 });

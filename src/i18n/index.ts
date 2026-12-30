@@ -26,11 +26,11 @@ export function closest(wanted: string, codes: readonly string[]): string {
 }
 
 /** 使用者選的語言，空字串是跟著 Windows */
-const chosen = shallowRef('');
+const chosen = shallowRef(''); // 已經沒有的語言也當成跟著 Windows
 export function setLanguage(code: string) { chosen.value = code; }
 // WebView2 的語言就是 Windows 的顯示語言
 const system = globalThis.navigator?.language ?? BASE;
-export const language = computed(() => closest(chosen.value || system, [...languages.keys()]));
+export const language = computed(() => closest(languages.has(chosen.value) ? chosen.value : system, [...languages.keys()]));
 /** 語言選單的內容。名稱用那種語言自己的寫法 */
 export const choices = computed(() => [...languages.values()].map(({ code, messages }) => ({ code, name: messages['language.name'] ?? code })));
 
@@ -49,6 +49,9 @@ export function lookup(key: string, vars: Values = {}): string | undefined {
 export function t<K extends Key>(key: K, ...[vars]: Vars<K>): string { return lookup(key, vars) ?? key; }
 /** 把幾個名稱或按鍵列成一串 */
 export const list = (items: readonly string[]) => items.join(t('common.listSeparator'));
+
+/** 從網路來的各語言說明選一種：介面的語言、英文，都沒有就是 undefined */
+export const localized = (texts: Record<string, string> = {}) => texts[language.value] || texts[FALLBACK] || undefined;
 
 /* ---------- 日期和時間 ---------- */
 // 英文等語言各地寫法不同，Windows 用的是同一種語言時就照它的地區

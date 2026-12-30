@@ -6,7 +6,7 @@ import { parseLayout, type Layout } from '../lib/layout';
 // 編輯器自己的設定，存在 localStorage，不寫進專案檔，也不進復原紀錄。
 // 每一項各自檢查：讀不到、壞掉或有不認得的值時，只有那一項用預設值。
 export interface Settings {
-  language: string; // 介面的語言，空字串是跟著 Windows。設定畫面還沒有這一項
+  language: string; // 介面的語言，空字串是跟著 Windows
   keys: Record<string, string[]>; // 只記使用者改過的指令
   autosave: number; // 幾分鐘自動存檔一次，0 是關閉
   typeAfterAdd: boolean; // 新增台詞後直接輸入文字

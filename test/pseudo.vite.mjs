@@ -13,6 +13,7 @@ export default mergeConfig(base, {
     name: 'pseudo', enforce: 'pre',
     load: (id) => (/[\\/]i18n[\\/]locales\.ts$/.test(id) ? `export const LOCALES = ${JSON.stringify({ 'zh-TW': zh, en: pseudo(zh), ja: { 'language.name': '日本語', 'common.save': 'ほぞん' } })};
 setTimeout(() => import('../state/settings.ts').then((m) => { window.__settings = m.settings; }));
+window.__languages = Object.fromEntries(Object.entries(LOCALES).map(([code, m]) => [code, m['language.name']]));
 window.__words = LOCALES[navigator.language === 'zh-TW' ? 'zh-TW' : 'en'];` : undefined),
   }],
 });

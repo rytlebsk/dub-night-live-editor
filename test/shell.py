@@ -6,7 +6,9 @@ from websockets.sync.client import connect
 from win import until
 
 def check_free():
-    busy = [p.pid for p in psutil.process_iter(['name']) if (p.info['name'] or '').lower().startswith(('dub night live 編輯器', 'dnl-shell'))]
+    names = [((p.info['name'] or '').lower(), p.pid) for p in psutil.process_iter(['name'])]
+    if any(name == 'dub night live.exe' for name, _ in names): sys.exit('遊戲正在執行，編輯器會擋下存檔，沒有測試')
+    busy = [pid for name, pid in names if name.startswith(('dub night live 編輯器', 'dub night live editor', 'dnl-shell'))]
     if busy: sys.exit(f'已經有編輯器開著（程序 {busy}），同時只能開一個，沒有測試')
 
 def free():

@@ -82,7 +82,11 @@ fn 檢查_只提比較新的版本_說明是純文字_其他欄位不理會() {
     let s = setup();
     s.latest(r#"{"version":"1.4.1","notes":"修正\n\u0000\u001b[31m<b>粗體</b>","url":"https://evil.example/x.exe"}"#);
     let found = s.updater.check(false).unwrap().unwrap();
-    assert_eq!(found, serde_json::json!({ "version": "1.4.1", "notes": "修正\n[31m<b>粗體</b>" }));
+    assert_eq!(found, serde_json::json!({ "version": "1.4.1", "notes": "修正\n[31m<b>粗體</b>", "notesByLanguage": {} }));
+    s.latest(r#"{"version":"1.4.1","notes":"修正","notesByLanguage":{"en":" Fixes\u0000 ","ja":"","ko":5,"../x":"no","zh-TW":"修正"}}"#);
+    assert_eq!(s.updater.check(false).unwrap().unwrap()["notesByLanguage"], serde_json::json!({ "en": "Fixes", "zh-TW": "修正" }));
+    s.latest(r#"{"version":"1.4.1","notes":"修正","notesByLanguage":"x"}"#);
+    assert_eq!(s.updater.check(false).unwrap().unwrap()["notesByLanguage"], serde_json::json!({}));
     for old in ["1.4.0", "1.3.9", "0.9.9"] { s.latest(&format!(r#"{{"version":"{old}"}}"#)); assert_eq!(s.updater.check(false).unwrap(), None, "{old}"); }
     for bad in ["", "[]", "{}", r#"{"version":141}"#, r#"{"version":"1.5.0-x"}"#, r#"{"version":"../1"}"#] { s.latest(bad); assert_eq!(s.updater.check(false).unwrap_err().code, "bad-response", "{bad}"); }
     s.latest(&format!(r#"{{"version":"1.4.1","notes":"{}"}}"#, "長".repeat(10_000)));
