@@ -9,6 +9,6 @@ defineEmits<{ pick: [value: T | null] }>();
   <h2>{{ title }}</h2>
   <slot />
   <div class="end">
-    <button v-for="a in actions" :key="a.label" type="button" :class="{ primary: a.primary }" @click="$emit('pick', a.value)">{{ a.label }}</button>
+    <button v-for="a in actions" :key="a.label" type="button" :class="{ primary: a.primary }" :autofocus="a.focus" @click="$emit('pick', a.value)">{{ a.label }}</button>
   </div>
 </template>

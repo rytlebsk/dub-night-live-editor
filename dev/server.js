@@ -179,7 +179,8 @@ export function createServer({ projectsDir, backupsDir, isGameRunning = gameRunn
     if (is('GET', 'api', 'log')) return json({ text: log });
     if (is('POST', 'api', 'log')) { for (const e of (await body(1e6)).events ?? []) log += `${JSON.stringify(e)}\n`; return json({}); }
     if (is('DELETE', 'api', 'log')) { log = ''; return json({}); }
-    if (is('POST', 'api', 'log', 'open')) return json({});
+    if (is('POST', 'api', 'log', 'open') || is('POST', 'api', 'ready')) return json({});
+    if (is('POST', 'api', 'update', 'check')) return json({ supported: false, found: null }); // 更新只在 Rust 版，畫面測試自己攔下這些請求
     if (is('GET', 'api', 'projects')) return json(await list());
     if (is('GET', 'api', 'projects', null)) { const { project, hash } = await load(parts[2]); return json({ project, hash }); }
     if (is('PUT', 'api', 'projects', null)) { const b = await body(); return json(await store(parts[2], b.project, b)); }

@@ -2,8 +2,10 @@ import { computed } from 'vue';
 import SettingsDialog from '../components/dialogs/SettingsDialog.vue';
 import { clamp } from '../core/core.js';
 import { labelOf, resolve } from '../lib/keys';
+import type { Release } from '../lib/api';
 import { record } from '../lib/log';
 import { openDialog } from './dialogs';
+import { offerUpdate } from './updates';
 import { project, select, sorted, state, step } from './editor';
 import * as lines from './lines';
 import { nowMs, seek } from './playback';
@@ -13,7 +15,11 @@ import { settings } from './settings';
 // typing：在輸入框裡也能用，不然瀏覽器會跳出存檔或加入書籤
 interface Command { name: string; keys: string[]; run: () => unknown; typing?: boolean }
 
-export const showSettings = (start: 'general' | 'keys' = 'general') => { record('settings'); void openDialog(SettingsDialog, { start }); };
+export const showSettings = async (start: 'general' | 'keys' = 'general') => {
+  record('settings');
+  const found = await openDialog<Release>(SettingsDialog, { start }); // 在設定裡找到新版、按了查看
+  if (found) void offerUpdate(found);
+};
 const move = (ms: number) => () => seek(nowMs() + ms);
 function selectNeighbour(d: -1 | 1) {
   const order = sorted.value, i = order.findIndex((l) => l.id === state.sel[0]);

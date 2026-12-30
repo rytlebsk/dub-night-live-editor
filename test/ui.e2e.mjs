@@ -286,6 +286,54 @@ test('回報問題：網址只有版本和系統資訊', async () => {
   const go = async (name) => { const [popup] = await Promise.all([page.waitForEvent('popup'), dlg(name).click()]); await popup.waitForURL('https://github.com/**'); const url = new URL(popup.url()); await popup.close(); return [url.pathname, Object.fromEntries(url.searchParams)]; };
   assert.deepEqual(await go('回報問題'), ['/rytlebsk/dub-night-live-editor/issues/new', { template: 'bug.yml', version: '0.0.0', system: 'Windows 10.0.0，WebView2 1.0' }]); assert.deepEqual((await go('建議功能'))[1], { template: 'feature.yml' });
 });
+// 假的更新後端。calls 記下畫面要求了什麼
+const updates = async (o = {}) => {
+  const s = { found: { version: '1.4.1', notes: '修正問題\n<b id="evil">不是粗體</b>' }, stages: [{ stage: 'downloading', received: 5, total: 10 }, { stage: 'ready' }], calls: [], ...o };
+  await page.route('**/api/update{,/**}', async (r) => {
+    const what = new URL(r.request().url()).pathname.slice(11).replace('/', ''), body = r.request().postDataJSON?.();
+    if (what) s.calls.push(what === 'check' ? (body.auto ? 'auto' : 'check') : what === 'start' ? `start ${body.version}` : what);
+    if (what === 'check' && s.offline) return r.fulfill({ status: 502, json: { error: 'offline', message: '連不上 GitHub，請確認網路後再試一次。' } });
+    await r.fulfill({ json: what === 'check' ? { supported: true, found: s.found } : what === '' ? (s.stages.length > 1 ? s.stages.shift() : s.stages[0]) : {} });
+  });
+  return s;
+};
+const shelf = async () => { await page.goto('about:blank'); await page.goto(URL_); await page.locator('.card').first().waitFor(); };
+const hidden = async (loc) => { await page.waitForTimeout(400); assert.equal(await loc.count(), 0); };
+const offered = (v = '1.4.1') => page.locator('#dialog h2', { hasText: `有新版 ${v}` });
+test('更新：開啟後在背景檢查，說明只當純文字；稍後、略過這一版', async () => {
+  const s = await updates(); await shelf(); await offered().waitFor(); assert.deepEqual(s.calls, ['auto']); assert.equal(await page.locator('#evil').count(), 0); assert.equal(await page.evaluate(() => document.activeElement.textContent), '稍後'); assert.match(await page.locator('.notes').textContent(), /<b id="evil">不是粗體<\/b>/);
+  await dlg('稍後').click(); await until(() => s.calls.join(), 'auto,later'); await shelf(); await offered().waitFor(); await dlg('略過這一版').click(); await until(() => s.calls.join(), 'auto,later,auto,later');
+  await shelf(); await until(() => s.calls.length, 5); await hidden(offered()); // 略過後不再提，手動檢查還是看得到
+  await page.locator('#settings').click(); await dlg('現在檢查更新').click(); await dlg('查看新版').click(); await offered().waitFor(); await dlg('稍後').click();
+  s.found = { version: '1.4.2', notes: '' }; await shelf(); await offered('1.4.2').waitFor();
+});
+test('更新：編輯到一半不跳出來，回到專案清單才問；關掉自動檢查就不連線', async () => {
+  const s = await updates(); await open(); await until(() => s.calls.join(), 'auto'); await hidden(offered()); await page.getByRole('button', { name: '← 專案' }).click(); await offered().waitFor(); await dlg('稍後').click();
+  await page.locator('#settings').click(); await page.getByLabel('自動檢查更新').uncheck(); await closeDialog(); s.calls.length = 0; await shelf(); await page.waitForTimeout(300); assert.deepEqual(s.calls, []);
+});
+test('更新：查不到時不打擾，手動檢查才說明；最新版；沒有自動更新的版本', async () => {
+  const s = await updates({ offline: true }); await shelf(); await until(() => s.calls.join(), 'auto'); await hidden(page.locator('#dialog h2')); assert.equal(await page.locator('#toasts div').count(), 0);
+  await page.locator('#settings').click(); await dlg('現在檢查更新').click(); await page.getByText('連不上 GitHub').waitFor(); assert.ok(await dlg('開啟下載頁').isVisible());
+  s.offline = false; s.found = null; await dlg('現在檢查更新').click(); await page.getByText('已經是最新版').waitFor(); assert.equal(await dlg('開啟下載頁').count(), 0);
+  await page.unroute('**/api/update{,/**}'); await dlg('現在檢查更新').click(); await page.getByText('這一版沒有自動更新').waitFor(); await page.context().route('https://github.com/**', (r) => r.fulfill({ body: 'ok' }));
+  const [popup] = await Promise.all([page.waitForEvent('popup'), dlg('開啟下載頁').click()]); await popup.waitForURL('https://github.com/rytlebsk/dub-night-live-editor/releases/latest');
+});
+test('更新：按了才下載，好了就換版；取消和失敗都能繼續用', async () => {
+  const s = await updates({ stages: [{ stage: 'downloading', received: 5, total: 10 }] }); await shelf(); await dlg('更新並重開').click(); await page.getByText('下載中，50%').waitFor(); await dlg('取消').click(); await until(() => s.calls.join(), 'auto,updateNow,start 1.4.1,cancel'.replace('updateNow,', ''));
+  s.stages = [{ stage: 'failed', message: '下載的檔案沒有通過驗證，已經刪掉，目前的版本沒有變。' }]; await shelf(); await dlg('更新並重開').click(); await page.getByText('沒有通過驗證').waitFor(); await dlg('關閉').last().click(); await page.locator('.card').first().click(); await page.locator('.blk').first().waitFor(); assert.ok(!s.calls.includes('install'));
+  s.stages = [{ stage: 'ready' }]; await shelf(); await dlg('更新並重開').click(); await page.getByText('正在換成新版').waitFor(); assert.equal(s.calls.at(-1), 'install'); assert.ok(await dlg('取消').isDisabled());
+});
+test('更新：有未存的修改先問，取消就不更新；存檔後才開始下載', async () => {
+  const s = await updates({ found: null }); await open(); s.found = { version: '1.4.1', notes: '' }; await row('l1').locator('input').fill('更新前改的'); await key('Escape');
+  const go = async () => { await key('Control+,'); await dlg('現在檢查更新').click(); await dlg('查看新版').click(); await dlg('更新並重開').click(); await page.getByText('要先存檔再更新嗎').waitFor(); };
+  await go(); await dlg('取消').click(); await page.waitForTimeout(200); assert.ok(!s.calls.some((c) => c.startsWith('start'))); assert.notEqual((await disk()).lines[0].text, '更新前改的'); assert.equal(await row('l1').locator('input').inputValue(), '更新前改的');
+  await go(); await dlg('存檔').last().click(); await page.getByText('正在換成新版').waitFor(); assert.equal((await disk()).lines[0].text, '更新前改的'); assert.equal(s.calls.at(-1), 'install');
+});
+test('更新：更新完的提示；新版開不起來換回後說明，之後不再自動提那一版', async () => {
+  const about = (update) => page.route('**/api/about', (r) => r.fulfill({ json: { version: '1.4.0', windows: '10', webview2: '1', update } })); const s = await updates({ found: null });
+  await about({ outcome: 'done', version: '' }); await shelf(); await page.getByText('已經更新到新版').waitFor(); await page.unroute('**/api/about');
+  s.found = { version: '1.4.1', notes: '' }; await about({ outcome: 'failed', version: '1.4.1' }); await shelf(); await page.getByText('新版 1.4.1 沒有順利開啟').waitFor(); await dlg('關閉').click(); await until(() => s.calls.length, 2); await hidden(offered());
+});
 test('新增台詞後直接輸入文字：開和關 × 按 N、按鈕、點兩下', async () => {
   await open(); await page.waitForTimeout(600); const c2 = await page.locator('.lane[data-char="c2"]').boundingBox(), l2 = await box('l2');
   const ways = { N: () => key('n'), 按鈕: () => page.locator('#add').click(), 點兩下: async () => { await page.waitForTimeout(450); await page.mouse.dblclick(l2.x - 60, c2.y + 15); } };

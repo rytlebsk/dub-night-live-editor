@@ -260,6 +260,19 @@ fn 結構檢查擋下壞資料() {
 }
 
 #[test]
+fn 剛更新完還沒確認前_可以看但不能寫() {
+    let s = setup();
+    let (p, before) = (s.project(), fs::read(&s.file).unwrap());
+    s.api.may_write.store(false, Ordering::SeqCst);
+    assert_eq!(s.put(&p["hash"], &with(p["project"].clone(), json!({ "title": "新" })), true), (503, json!({ "error": "starting", "message": "剛更新完，正在確認新版能正常使用，請稍候再試" })));
+    for path in ["portrait", "backups/x.json/restore"] { assert_eq!(s.send("POST", &format!("/api/projects/{ID}/{path}"), &json!({})).0, 503); }
+    assert!(fs::read(&s.file).unwrap() == before && !s.backups.exists());
+    assert_eq!(s.send("GET", "/api/projects", &Value::Null).0, 200);
+    s.api.may_write.store(true, Ordering::SeqCst);
+    assert_eq!(s.put(&p["hash"], &p["project"], false).0, 200);
+}
+
+#[test]
 fn 紀錄_只有代碼和短雜湊_沒有專案內容() {
     let s = setup();
     let p = s.project();

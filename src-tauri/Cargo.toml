@@ -23,9 +23,14 @@ tauri-plugin-window-state = "2"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 ryu-js = "1"
 sha2 = "0.10"
+minisign-verify = "0.2"
 url = "2"
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
+  "Win32_Networking_WinHttp",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Threading",
   "Wdk_System_SystemServices",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_SystemInformation",

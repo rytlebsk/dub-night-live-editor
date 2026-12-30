@@ -1,7 +1,7 @@
 import { shallowRef, type Component } from 'vue';
 import ConfirmDialog from '../components/dialogs/ConfirmDialog.vue';
 
-export interface Action<T = unknown> { label: string; value: T | null; primary?: boolean }
+export interface Action<T = unknown> { label: string; value: T | null; primary?: boolean; focus?: boolean }
 interface OpenDialog { key: number; component: Component; props: Record<string, unknown>; resolve: (value: unknown) => void }
 
 let next = 0;

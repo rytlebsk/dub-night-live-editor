@@ -9,6 +9,8 @@ export interface Settings {
   autosave: number; // 幾分鐘自動存檔一次，0 是關閉
   typeAfterAdd: boolean; // 新增台詞後直接輸入文字
   layout: Layout; // 面板的排法
+  checkUpdates: boolean; // 自動檢查更新
+  skipVersion: string; // 按過「略過這一版」的版本
 }
 
 export const AUTOSAVE_MINUTES = [0, 1, 3, 5, 10];
@@ -20,6 +22,8 @@ const PARSERS: Parsers = {
   autosave: (raw) => (AUTOSAVE_MINUTES.includes(raw as number) ? raw as number : 3),
   typeAfterAdd: (raw) => raw !== false,
   layout: parseLayout,
+  checkUpdates: (raw) => raw !== false,
+  skipVersion: (raw) => (typeof raw === 'string' ? raw : ''),
 };
 
 function isObject(v: unknown): v is Record<string, unknown> { return typeof v === 'object' && v !== null && !Array.isArray(v); }

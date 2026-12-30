@@ -2,7 +2,7 @@
 // 畫面是 tauri.conf.json 的 frontendDist，編譯時包進執行檔；外殼不認得裡面的內容。
 #![windows_subsystem = "windows"]
 
-use dnl_core::{api::{Api, Request}, log::Log};
+use dnl_core::{api::{Api, Request}, handover, log::Log, update::{Updater, RELEASES}};
 use std::collections::{HashMap, HashSet};
 use std::path::{absolute, Path, PathBuf};
 use std::ptr::null;
@@ -25,6 +25,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 const GAME: &str = "Dub Night Live.exe";
+
+/// 更新的來源和公鑰。測試版在編譯時換成本機的來源和測試金鑰，並在程式裡留下記號，dev/release.mjs 看到就不打包。
+const UPDATE_BASE: &str = match option_env!("DNL_UPDATE_BASE") { Some(base) => base, None => RELEASES };
+const UPDATE_KEY: &str = match option_env!("DNL_UPDATE_KEY") { Some(key) => key, None => include_str!("../update-key.pub") };
+const BUILD: &str = if option_env!("DNL_UPDATE_BASE").is_some() || option_env!("DNL_UPDATE_KEY").is_some() { "dnl-update-test-build" } else { "release" };
 
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 
@@ -100,6 +105,17 @@ fn show(app: &AppHandle) {
     }
 }
 
+/// 換檔的程式已經準備好，把視窗關掉讓它接手。先等這個請求回應完。
+fn hand_over(app: AppHandle) {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        let api = app.state::<Arc<Api>>().inner().clone();
+        api.finish_writes(Duration::from_secs(5));
+        api.log.write("exit", &[("why", "update".into())]);
+        if let Some(w) = app.get_webview_window("main") { let _ = w.destroy(); }
+    });
+}
+
 fn main() {
     let log = Arc::new(Log::new(arg("--logs").unwrap_or_else(||
         PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("dev.rytlebsk.dnl-editor").join("logs"))));
@@ -107,6 +123,8 @@ fn main() {
         let log = log.clone(); // 只記位置，訊息裡可能有專案內容
         move |info| log.write("panic", &[("at", info.location().map_or("?".into(), |l| format!("{}:{}", l.file(), l.line())))])
     }));
+    let running = std::env::current_exe().unwrap_or_default();
+    if handover::finish(&log, &running, env!("CARGO_PKG_VERSION")) || handover::must_yield() { return; }
     let starting = log.clone();
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
@@ -146,9 +164,27 @@ fn main() {
             let ui = move |name: &str| names.contains(name).then(|| assets.get(name.to_owned()).map(|a| a.bytes)).flatten();
             let version = app.package_info().version.to_string();
             let (windows, webview) = (windows_version(), tauri::webview_version().unwrap_or_else(|_| "?".into()));
-            log.write("start", &[("version", version.clone()), ("windows", windows.clone()), ("webview2", webview.clone())]);
+            log.write("start", &[("version", version.clone()), ("windows", windows.clone()), ("webview2", webview.clone()), ("build", BUILD.into())]);
+            let memory = log.dir.with_file_name("update.json");
+            let updater = Arc::new(Updater::new(UPDATE_BASE, UPDATE_KEY, &version, running.clone(), memory, log.clone()));
             let mut api = Api::new(absolute(projects)?, absolute(backups)?, log, ui, game_running);
             api.about = serde_json::json!({ "version": version, "windows": windows, "webview2": webview });
+            if let Some((outcome, version)) = handover::outcome() { api.about["update"] = serde_json::json!({ "outcome": outcome, "version": version }); }
+            let fresh = handover::Fresh::here();
+            api.may_write = AtomicBool::new(fresh.is_none());
+            api.on_ready = Box::new({
+                let (app, updater, fresh) = (app.handle().clone(), updater.clone(), Mutex::new(Some(fresh)));
+                move || match fresh.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    Some(Some(fresh)) => { fresh.confirm(); app.state::<Arc<Api>>().may_write.store(true, Ordering::SeqCst); }
+                    Some(None) => updater.files().tidy(&updater.running),
+                    None => {}
+                }
+            });
+            api.install = Box::new({
+                let (app, updater) = (app.handle().clone(), updater.clone());
+                move || updater.install(handover::begin).map(|_| hand_over(app.clone()))
+            });
+            api.updater = Some(updater);
             api.open_folder = Box::new(|dir: &Path| shell_open(&dir.to_string_lossy()));
             let api = Arc::new(api);
             app.manage(api.clone());
@@ -188,6 +224,7 @@ fn main() {
         .run(tauri::generate_context!());
     if let Err(e) = result {
         starting.write("start-failed", &[("message", starting.clean(&e.to_string()))]);
+        if handover::Fresh::here().is_some() { std::process::exit(1); } // 舊版會換回來，不用等使用者按確定
         let text = format!("無法啟動。\n\n{e}\n\n如果是第一次使用，請確認已安裝 Microsoft Edge WebView2 Runtime。");
         unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide("Dub Night Live 編輯器").as_ptr(), MB_ICONERROR); }
         std::process::exit(1);

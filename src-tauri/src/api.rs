@@ -1,7 +1,9 @@
 //! 原版 server.js 的所有 route。輸入一個請求、回傳一個回應，由外殼的自訂協定呼叫。
 use crate::json;
+use crate::http;
 use crate::log::{short_hash, Log};
 use crate::rules::{is_id, is_word, overlay, structure_errors};
+use crate::update::Updater;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -9,7 +11,7 @@ use std::fs;
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -73,6 +75,13 @@ pub struct Api {
     /// 版本和系統資訊，回報問題時用
     pub about: Value,
     pub open_folder: Box<dyn Fn(&Path) + Send + Sync>,
+    pub updater: Option<Arc<Updater>>,
+    /// 換檔並重開。成功後外殼會關掉這個視窗
+    pub install: Box<dyn Fn() -> std::result::Result<(), http::Error> + Send + Sync>,
+    /// 畫面第一次開好時呼叫。剛更新完會在這裡等舊版確認，確認後才能寫檔
+    pub on_ready: Box<dyn Fn() + Send + Sync>,
+    /// 剛更新完、舊版還沒確認時是 false，這時不寫專案和備份
+    pub may_write: AtomicBool,
     notes: Mutex<HashMap<String, Note>>,
     queues: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     writing: AtomicUsize,
@@ -86,7 +95,7 @@ impl Api {
         ui: impl Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'static,
         game_running: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Self {
-        Self { projects, backups, ui: Box::new(ui), game_running: Box::new(game_running), auto_backup: Duration::from_secs(600), log, about: json!({}), open_folder: Box::new(|_| {}), notes: Default::default(), queues: Default::default(), writing: Default::default() }
+        Self { projects, backups, ui: Box::new(ui), game_running: Box::new(game_running), auto_backup: Duration::from_secs(600), log, about: json!({}), open_folder: Box::new(|_| {}), updater: None, install: Box::new(|| Err(http::error("not-ready", ""))), on_ready: Box::new(|| {}), may_write: AtomicBool::new(true), notes: Default::default(), queues: Default::default(), writing: Default::default() }
     }
 
     /// 關閉前等手上的寫入做完，最多等 limit。
@@ -96,7 +105,7 @@ impl Api {
     }
 
     pub fn handle(&self, req: &Request) -> Response {
-        let writes = !matches!(req.method.as_str(), "GET" | "HEAD");
+        let writes = writes(req);
         if writes { self.writing.fetch_add(1, Ordering::SeqCst); }
         let result = catch_unwind(AssertUnwindSafe(|| self.guard(req, writes)));
         if writes { self.writing.fetch_sub(1, Ordering::SeqCst); }
@@ -148,6 +157,8 @@ impl Api {
         let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
         let method = if req.method == "HEAD" { "GET" } else { req.method.as_str() };
 
+        if writes(req) && parts.get(1) == Some(&"projects") && !self.may_write.load(Ordering::SeqCst) { return fail(503, "starting", "剛更新完，正在確認新版能正常使用，請稍候再試"); }
+
         match (method, parts.as_slice()) {
             ("GET", ["api", "status"]) => ok(json!({
                 "projectsDir": self.projects.to_string_lossy(), "found": self.projects.exists(), "gameRunning": (self.game_running)(),
@@ -157,6 +168,8 @@ impl Api {
             ("POST", ["api", "log"]) => { self.note_events(body(req, 1_000_000)?.get("events").unwrap_or(&Value::Null)); ok(json!({})) }
             ("DELETE", ["api", "log"]) => { self.log.clear()?; ok(json!({})) }
             ("POST", ["api", "log", "open"]) => { fs::create_dir_all(&self.log.dir)?; (self.open_folder)(&self.log.dir); ok(json!({})) }
+            ("POST", ["api", "ready"]) => { (self.on_ready)(); ok(json!({})) }
+            (_, ["api", "update", rest @ ..]) if rest.len() <= 1 => self.update(method, rest.first().copied().unwrap_or(""), req),
             ("GET", ["api", "projects"]) => ok(self.list()),
             ("GET", ["api", "projects", id]) => {
                 let p = self.noted("open", id, &[], || self.load(id))?;
@@ -206,6 +219,29 @@ impl Api {
                 let len = bytes.len();
                 Ok(Response { status: 200, headers: file_headers(&name, len), body: bytes })
             }
+        }
+    }
+
+    fn update(&self, method: &str, what: &str, req: &Request) -> Result<Response> {
+        let Some(updater) = self.updater.as_ref().filter(|u| u.supported()) else {
+            return if method == "POST" && what == "check" { ok(json!({ "supported": false, "found": null })) } else { fail(404, "not-found", "這一版沒有自動更新") };
+        };
+        let failed = |e: http::Error| fail(502, e.code, update_message(e.code));
+        match (method, what) {
+            ("GET", "") => {
+                let mut state = updater.progress();
+                if let Some(code) = state["error"].as_str() { state["message"] = update_message(code).into(); }
+                ok(state)
+            }
+            ("POST", "check") => match updater.check(body(req, 1000)?.get("auto") == Some(&Value::Bool(true))) {
+                Ok(found) => ok(json!({ "supported": true, "found": found })),
+                Err(e) => failed(e).map_err(|f: Fail| Fail { logged: true, ..f }),
+            },
+            ("POST", "later") => { updater.later(); ok(json!({})) }
+            ("POST", "start") => match updater.start(body(req, 1000)?.get("version").and_then(Value::as_str).unwrap_or("")) { Ok(()) => ok(json!({})), Err(e) => failed(e) },
+            ("POST", "cancel") => { updater.cancel(); ok(json!({})) }
+            ("POST", "install") => match (self.install)() { Ok(()) => ok(json!({})), Err(e) => failed(e).map_err(|f: Fail| Fail { logged: true, ..f }) },
+            _ => fail(404, "not-found", "沒有這個位址"),
         }
     }
 
@@ -310,6 +346,19 @@ impl Api {
     }
 }
 
+fn update_message(code: &str) -> &'static str {
+    match code {
+        "offline" => "連不上 GitHub，請確認網路後再試一次。",
+        "interrupted" => "下載中斷了，請再試一次。",
+        "read-only" => "編輯器所在的資料夾不能寫入，沒辦法自動更新。請到下載頁下載新版。",
+        "disk-full" => "磁碟空間不夠，沒辦法更新。清出一些空間後再試一次。",
+        "disk" => "寫入磁碟時出錯，沒有更新。",
+        "bad-signature" | "bad-version" => "下載的檔案沒有通過驗證，已經刪掉，目前的版本沒有變。",
+        "handover" => "沒辦法開始換成新版，目前的版本沒有變。",
+        _ => "GitHub 上的更新資料讀不出來，請晚點再試。",
+    }
+}
+
 fn reason(e: &Fail) -> String { e.os.map_or_else(|| e.code.clone(), |n| format!("{}/{n}", e.code)) }
 
 /// 哪一種請求，不含專案編號和檔名
@@ -319,6 +368,7 @@ fn route_name(path: &str) -> String {
         ["api", "projects", _, rest, ..] => format!("projects/{}", if matches!(*rest, "thumb" | "portrait" | "backups") { rest } else { "?" }),
         ["api", "projects", ..] => "projects".into(),
         ["api", "log", ..] => "log".into(),
+        ["api", "update", ..] => "update".into(),
         ["media", ..] => "media".into(),
         _ => "other".into(),
     }
@@ -350,6 +400,8 @@ fn ok(data: Value) -> Result<Response> {
         body: json::compact(&data).into_bytes(),
     })
 }
+
+fn writes(req: &Request) -> bool { !matches!(req.method.as_str(), "GET" | "HEAD") }
 
 fn raw_body(req: &Request, limit: usize) -> Result<&[u8]> {
     if req.body.len() > limit { fail(413, "too-large", "資料太大") } else { Ok(&req.body) }

@@ -1,15 +1,14 @@
 """實際開 release exe 走一遍：python test/app.py [exe]。需要 Python 的 websockets、psutil，以及 node、ffmpeg。
 只用 test/demo 的複製品；所有暫存放在 .e2e。"""
-import atexit, base64, hashlib, json, os, shutil, socket, subprocess, sys, time, urllib.request
+import hashlib, json, os, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
 import psutil
-from websockets.sync.client import connect
 import win
+from shell import Page, btn, check_free, family, free, keep_window_state, listening
 from win import App, until
 
 ROOT = Path(__file__).resolve().parent.parent
-busy = [p.pid for p in psutil.process_iter(['name']) if (p.info['name'] or '').lower() in ('dub night live 編輯器.exe', 'dnl-shell.exe')]
-if busy: sys.exit(f'已經有編輯器開著（程序 {busy}），同時只能開一個，沒有測試')
+check_free()
 exe = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / 'src-tauri/target/release/Dub Night Live 編輯器.exe').resolve()
 T = ROOT / '.e2e'
 shutil.rmtree(T, ignore_errors=True)
@@ -24,12 +23,6 @@ def ok(name, cond, note=''):
     bad += not cond
     print(('PASS ' if cond else 'FAIL ') + name + (f'  [{note}]' if note != '' else ''), flush=True)
 
-def free():
-    with socket.socket() as s: s.bind(('127.0.0.1', 0)); return s.getsockname()[1]
-def family(pid):
-    try: p = psutil.Process(pid); return [p, *p.children(recursive=True)]
-    except psutil.NoSuchProcess: return []
-def listening(pids): return sorted({c.laddr.port for c in psutil.net_connections('tcp') if c.pid in pids and c.status == 'LISTEN'})
 def start(port=None):
     env = {'WEBVIEW2_USER_DATA_FOLDER': str(T / 'webview')}
     if port: env['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = f'--remote-debugging-port={port} --remote-allow-origins=* --mute-audio'
@@ -39,44 +32,6 @@ def gone(app, pids):
     left = until(lambda: not [p for p in pids if psutil.pid_exists(p)], 8)
     return code == 0 and bool(left)
 
-class Page:
-    def __init__(self, port):
-        def find():
-            try: return next((t for t in json.load(urllib.request.urlopen(f'http://127.0.0.1:{port}/json', timeout=1)) if t['type'] == 'page'), None)
-            except OSError: return None
-        t = until(find, 20)
-        assert t, '連不上除錯埠'
-        self.ws, self.n = connect(t['webSocketDebuggerUrl'], max_size=None), 0
-    def cmd(self, method, wait=True, **params):
-        self.n += 1
-        self.ws.send(json.dumps({'id': self.n, 'method': method, 'params': params}))
-        while wait:
-            m = json.loads(self.ws.recv(timeout=30))
-            if m.get('id') == self.n: return m.get('result', m)
-    def js(self, code, wait=True):
-        r = self.cmd('Runtime.evaluate', wait, expression=code, awaitPromise=True, returnByValue=True, userGesture=True)
-        if wait: return r['result'].get('value') if 'exceptionDetails' not in r else f"!{r['exceptionDetails']}"
-    def until(self, code, sec=15):
-        """等到運算式成立。丟例外算還沒成立，逾時後印出最後的例外"""
-        error = None
-        def check():
-            nonlocal error
-            r = self.cmd('Runtime.evaluate', expression=code, awaitPromise=True, returnByValue=True, userGesture=True)
-            if 'result' in r and 'exceptionDetails' not in r: return r['result'].get('value')
-            d = r.get('exceptionDetails', r)
-            error = d.get('exception', {}).get('description') or d.get('text') or d
-        v = until(check, sec)
-        if not v and error: print(f'     等不到 {code}\n     最後的例外：{error}', flush=True)
-        return v
-    def click(self, sel):
-        self.until(f'!!({sel})', 5)
-        x, y = self.js(f"(()=>{{const r=({sel}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]}})()")
-        for kind in ('mousePressed', 'mouseReleased'): self.cmd('Input.dispatchMouseEvent', type=kind, x=x, y=y, button='left', clickCount=1)
-    def key(self, key, code, vk, ctrl=False):
-        for kind in ('rawKeyDown', 'keyUp'): self.cmd('Input.dispatchKeyEvent', type=kind, key=key, code=code, windowsVirtualKeyCode=vk, modifiers=2 if ctrl else 0)
-    def shot(self, name): (T / name).write_bytes(base64.b64decode(self.cmd('Page.captureScreenshot')['data']))
-
-btn = lambda text: f"[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith({json.dumps(text)}))"
 state = "document.getElementById('save-state').textContent"
 
 # 一支大影片，確認「只給一段」的分段讀取接得起來
@@ -86,14 +41,7 @@ meta = big / 'project.json'  # 換個標題，免得和測試專案認錯
 meta.write_text(meta.read_text('utf8').replace('測試專案', '大影片'), 'utf8')
 subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=40,noise=alls=60:allf=t', '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8', '-threads', '6', '-b:v', '12M', str(big / 'video.webm')], check=True)
 
-# exe 會改寫使用者記住的視窗位置，--projects 隔不開。先記下原本的內容，不管怎麼結束都還原
-WINDOW = Path(os.environ['APPDATA']) / 'dev.rytlebsk.dnl-editor/.window-state.json'
-remembered = WINDOW.read_bytes() if WINDOW.exists() else None
-def restore_window():
-    if remembered is not None: WINDOW.write_bytes(remembered)
-    else: WINDOW.unlink(missing_ok=True)
-atexit.register(restore_window)
-WINDOW.unlink(missing_ok=True)  # 從預設大小開始；沿用最大化的視窗，下面的尺寸檢查會不準
+keep_window_state()
 
 port = free()
 app = start(port)
@@ -139,7 +87,7 @@ try:
     page.click("document.getElementById('play')"); time.sleep(2)
     now = page.js("[document.getElementById('clock').textContent,document.getElementById('video').currentTime,document.getElementById('play').textContent,document.getElementById('caption').textContent]")
     ok('播放', now[1] > 1 and now[2] == '暫停' and abs(float(now[0].split(':')[1]) - now[1]) < 0.3, now)
-    watch(); page.shot('play.png')
+    watch(); page.shot(T / 'play.png')
 
     # 播放中調整面板，影片不能停
     share = "(r=>r.width/innerWidth)(document.querySelector('[data-panel=stage]').getBoundingClientRect())"
@@ -176,7 +124,7 @@ try:
     ok('組字途中的 Enter 不換列', page.js(f'document.activeElement==={cell(0)}'))
     page.cmd('Input.insertText', text='待って'); page.key('Enter', 'Enter', 13)
     ok('填好後 Enter 到下一列', page.until(f'document.activeElement==={cell(1)}') and page.js(f'{cell(0)}.value') == '待って', page.js(f'{cell(0)}.value'))
-    page.shot('translations.png')
+    page.shot(T / 'translations.png')
     # 遊戲偵測只看程序名稱，用改了名的 ping.exe 假裝遊戲開著
     fake = T / 'Dub Night Live.exe'
     shutil.copy(Path(os.environ['WINDIR']) / 'System32/ping.exe', fake)
@@ -201,7 +149,7 @@ try:
     page.click(btn('角色 '))
     page.click(btn('從畫面擷取頭像')); page.until("document.querySelector('#dialog .crop')", 5); page.click(btn('使用這個範圍'))
     ok('擷取頭像', page.until("document.querySelector('img.face')?.naturalWidth===512", 8), [f.stat().st_size for f in (projects / ID).glob('portraits/*.png')])
-    page.shot('cast.png')
+    page.shot(T / 'cast.png')
     page.cmd('Browser.setDownloadBehavior', behavior='allow', downloadPath=str(down))
     page.click(btn('台詞 ')); page.click(btn('匯出 SRT'))
     srt = until(lambda: next(down.glob('*.srt'), None), 8)

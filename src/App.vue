@@ -5,15 +5,19 @@ import EditorView from './components/EditorView.vue';
 import ShelfView from './components/ShelfView.vue';
 import ToastList from './components/ToastList.vue';
 import { dirty, state, view } from './state/editor';
+import { api } from './lib/api';
 import { openProject, showShelf } from './state/session';
+import { startUpdates } from './state/updates';
 
 watchEffect(() => {
   document.title = state.project ? `${dirty.value ? '● ' : ''}${state.project.title || '專案'}` : 'Dub Night Live 專案編輯器';
 });
 
-onMounted(() => {
+onMounted(async () => {
   const wanted = decodeURIComponent(location.hash.slice(1));
-  void (wanted ? openProject(wanted) : showShelf());
+  await (wanted ? openProject(wanted) : showShelf());
+  await api.ready().catch(() => {}); // 剛更新完時，舊版在等這個通知
+  void startUpdates();
 });
 </script>
 

@@ -9,7 +9,7 @@ type PageId = keyof typeof PAGES;
 const ids = Object.keys(PAGES) as PageId[];
 
 const { start = 'general' } = defineProps<{ start?: PageId }>();
-defineEmits<{ done: [value: null] }>();
+defineEmits<{ done: [value: unknown] }>();
 const page = ref(start);
 
 // 分頁用方向鍵、Home、End 切換
@@ -33,7 +33,7 @@ async function move(e: KeyboardEvent) {
         :aria-selected="page === id" :tabindex="page === id ? 0 : -1" :autofocus="page === id" @click="page = id"
       >{{ PAGES[id].name }}</button>
     </nav>
-    <div id="settings-page" :key="page" role="tabpanel" :aria-labelledby="`settings-${page}`"><component :is="PAGES[page].view" /></div>
+    <div id="settings-page" :key="page" role="tabpanel" :aria-labelledby="`settings-${page}`"><component :is="PAGES[page].view" @done="$emit('done', $event)" /></div>
     <div class="end"><button type="button" @click="$emit('done', null)">關閉</button></div>
   </div>
 </template>

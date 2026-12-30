@@ -53,6 +53,16 @@ class App:
         """等訊息方塊出現，回傳 (hwnd, 內文)"""
         return until(lambda: next(((h, texts(h)) for h, *_ in self.windows('#32770')), None), sec)
 
+def visible():
+    """這個桌面上所有看得見的大視窗：(hwnd, 程序, 標題)"""
+    out = []
+    def each(h, _):
+        pid, t = W.DWORD(), C.create_unicode_buffer(256)
+        if u.IsWindowVisible(h) and rect(h)[2] > 300:
+            u.GetWindowThreadProcessId(W.HWND(h), C.byref(pid)); u.GetWindowTextW(W.HWND(h), t, 256); out.append((h, pid.value, t.value))
+        return True
+    u.EnumDesktopWindows(desktop, PROC(each), 0)
+    return out
 def texts(h):
     out = []
     def each(c, _):

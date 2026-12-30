@@ -78,12 +78,14 @@ async function resolveConflict(id: string, force: boolean): Promise<boolean> {
 
 export const leave = () => hold(askLeave);
 async function askLeave() {
-  if (dirty.value) {
-    const go = await ask<'drop' | 'save'>('有修改還沒存檔', '要先存檔再回到專案清單嗎？',
-      [CANCEL, { label: '不存檔', value: 'drop' }, { label: '存檔', value: 'save', primary: true }]);
-    if (!go || (go === 'save' && !await save())) return;
-  }
-  void showShelf();
+  if (await confirmSaved('要先存檔再回到專案清單嗎？')) void showShelf();
+}
+// 有未存的修改時先問。回傳 false 表示取消或沒存成功，不要繼續
+export async function confirmSaved(question: string): Promise<boolean> {
+  if (!dirty.value) return true;
+  const go = await ask<'drop' | 'save'>('有修改還沒存檔', question,
+    [CANCEL, { label: '不存檔', value: 'drop' }, { label: '存檔', value: 'save', primary: true }]);
+  return go === 'drop' || (go === 'save' && await save());
 }
 
 /* ---------- 備份 ---------- */
