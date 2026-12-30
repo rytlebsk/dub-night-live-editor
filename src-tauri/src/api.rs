@@ -144,7 +144,7 @@ impl Api {
             let times = e.get("times").and_then(Value::as_u64).unwrap_or(1).to_string();
             match text("type") {
                 "command" if is_id(text("name"), 40) => self.log.write("command", &[("name", text("name").into()), ("times", times)]),
-                "error" => self.log.write("ui-error", &[("times", times), ("message", self.log.clean(text("message"))), ("at", self.log.clean(text("stack")))]),
+                "error" => self.log.write("ui-error", &[("times", times), ("kind", error_kind(text("kind")).into()), ("at", error_places(text("at")))]),
                 _ => {}
             }
         }
@@ -370,6 +370,24 @@ fn update_message(code: &str) -> &'static str {
 }
 
 fn reason(e: &Fail) -> String { e.os.map_or_else(|| e.code.clone(), |n| format!("{}/{n}", e.code)) }
+
+/// 畫面送來的錯誤種類，例如 `TypeError` 或 `ApiError/offline`。不是這種格式就不寫，免得記到專案內容
+fn error_kind(s: &str) -> &str {
+    let (kind, code) = s.split_once('/').unwrap_or((s, "unknown"));
+    let good = kind.len() <= 30 && kind.ends_with("Error") && kind.bytes().all(|b| b.is_ascii_alphabetic())
+        && (1..=30).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_lowercase() || b == b'-');
+    if good { s } else { "?" }
+}
+/// 只留 `檔名.js:行:列`
+fn error_places(s: &str) -> String {
+    let good = |place: &&str| {
+        let mut parts = place.rsplitn(3, ':');
+        let number = |p: Option<&str>| p.is_some_and(|n| (1..=9).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()));
+        number(parts.next()) && number(parts.next())
+            && parts.next().is_some_and(|f| f.len() <= 60 && [".js", ".ts", ".vue"].iter().any(|end| f.ends_with(end)) && f.bytes().all(|b| is_word(b) || b == b'.'))
+    };
+    s.split(" < ").filter(good).take(12).collect::<Vec<_>>().join(" < ")
+}
 
 /// 哪一種請求，不含專案編號和檔名
 fn route_name(path: &str) -> String {

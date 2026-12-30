@@ -1,5 +1,5 @@
 //! 原版 test/server.test.js 的案例，直接呼叫 Api，不經過視窗也不開連接埠。
-use dnl_core::{api::{Api, Request, Response}, json, log::Log, rules::structure_errors};
+use dnl_core::{api::{Api, Request, Response}, json, log::{outline, Log}, rules::structure_errors};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -297,13 +297,14 @@ fn 紀錄_只有代碼和短雜湊_沒有專案內容() {
     assert_eq!(s.put(&s.project()["hash"], &p["project"], false).0, 423);
     let events = json!({ "events": [
         { "type": "command", "name": "split", "times": 3 }, { "type": "command", "name": "壞\n名稱" }, { "type": "other", "name": "x" },
-        { "type": "error", "message": "Unexpected token '秘', \"{秘密: Alice\" is not valid JSON 秘密\nfake line", "stack": "f@index.js:1:2" },
+        { "type": "error", "kind": "ApiError/offline", "at": "index-a1.js:1:2 < Secret Show < App.vue:3:4 < Secret:1:2" },
+        { "type": "error", "kind": "TypeError: My Secret Show\nfake line", "at": "Secret Show.js:1:2" }, { "type": "error", "kind": "MySecretShow", "message": "Secret" },
     ] });
     assert_eq!(s.send("POST", "/api/log", &events).0, 200);
     let text = s.get("/api/log")["text"].as_str().unwrap().to_owned();
-    for want in [" open project=", " save project=", "how=manual result=ok", "result=invalid", "result=game-running", "command name=split times=3", "ui-error times=1 message=Unexpected token '…', \"…\" is not valid JSON … fake line at=f@index.js:1:2"] { assert!(text.contains(want), "{want}\n{text}"); }
-    for no in ["秘", "哈囉", "舊標題", "甲", "Alice", ID] { assert!(!text.contains(no), "{no}\n{text}"); }
-    assert_eq!(text.lines().count(), 7, "{text}"); // 2 次開啟、3 次存檔、指令、錯誤
+    for want in [" open project=", " save project=", "how=manual result=ok", "result=invalid", "result=game-running", "command name=split times=3", "ui-error times=1 kind=ApiError/offline at=index-a1.js:1:2 < App.vue:3:4\n", "ui-error times=1 kind=? at=\n"] { assert!(text.contains(want), "{want}\n{text}"); }
+    for no in ["秘", "哈囉", "舊標題", "甲", "Secret", "fake", ID] { assert!(!text.contains(no), "{no}\n{text}"); }
+    assert_eq!(text.lines().count(), 9, "{text}"); // 2 次開啟、3 次存檔、指令、3 個錯誤
     assert_eq!(s.raw("POST", "dnl.localhost", "/api/log", &[], b"{}").status, 403);
     assert_eq!(s.send("DELETE", "/api/log", &Value::Null).0, 200);
     assert_eq!(s.get("/api/log")["text"], "");
@@ -311,9 +312,19 @@ fn 紀錄_只有代碼和短雜湊_沒有專案內容() {
 
 #[test]
 fn 紀錄_使用者資料夾和名稱換掉() {
-    let log = Log::with(env::temp_dir(), 1000, r"C:\Users\王小明", "王小明", "MY-PC");
-    assert_eq!(log.clean(r"open C:\users\王小明\a.txt on my-pc, c:/users/王小明/b, 王小明"), r"open %USERPROFILE%\a.txt on %COMPUTERNAME%, %USERPROFILE%/b, %USERNAME%");
-    assert_eq!(log.clean("can't read `x"), "can't read `…");
+    let log = Log::with(env::temp_dir().join(format!("dnl-log-{}", std::process::id())), 1000, r"C:\Users\王小明", "王小明", "MY-PC");
+    let _ = log.clear();
+    log.write("test", &[("at", r"open C:\users\王小明\a.txt on my-pc, c:/users/王小明/b, 王小明".into())]);
+    assert!(log.read().ends_with("test at=open %USERPROFILE%\\a.txt on %COMPUTERNAME%, %USERPROFILE%/b, %USERNAME%\n"), "{}", log.read());
+}
+
+#[test]
+fn 紀錄_開不起來時只留種類和代碼() {
+    #[derive(Debug)] #[allow(dead_code)] struct SetupError(std::io::Error);
+    #[derive(Debug)] #[allow(dead_code)] enum Failed { Setup(SetupError), Text(String), Hidden { text: String } }
+    assert_eq!(outline(&Failed::Setup(SetupError(std::io::Error::from_raw_os_error(2)))), "Setup/SetupError/Os 2");
+    assert_eq!(outline(&Failed::Text("My Secret Show".into())), "Text");
+    assert_eq!(outline(&Failed::Hidden { text: "Secret(Show)".into() }), "Hidden");
 }
 
 #[test]

@@ -9,7 +9,6 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 /// 最多 5 個檔案，每個約 1 MB，寫滿就刪掉最舊的
 const KEEP_FILES: usize = 5;
 const FILE_MAX: u64 = 1 << 20;
-const TEXT_MAX: usize = 2000;
 
 pub struct Log {
     pub dir: PathBuf,
@@ -70,21 +69,24 @@ impl Log {
     fn redact(&self, text: &str) -> String {
         self.names.iter().fold(text.to_owned(), |text, (from, to)| replace(&text, from, to))
     }
+}
 
-    /// 錯誤訊息可能夾帶專案內容：引號裡的字和英文以外的文字都拿掉
-    pub fn clean(&self, text: &str) -> String {
-        let (mut out, mut quote, mut before) = (String::new(), None, ' ');
-        for c in self.redact(text).chars() {
-            match quote {
-                Some(q) => if c == q { quote = None; out.push(c); },
-                None if matches!(c, '"' | '`') || (c == '\'' && !before.is_alphanumeric()) => { quote = Some(c); out.push(c); out.push('…'); }
-                None if c.is_ascii() => out.push(if c.is_ascii_control() { ' ' } else { c }),
-                None => if !out.ends_with('…') { out.push('…'); },
-            }
-            before = c;
-        }
-        out.chars().take(TEXT_MAX).collect()
+/// 開不起來的原因。訊息裡可能有路徑等文字，所以只留錯誤的種類和代碼，例如 `Setup/SetupError/Os 2`
+pub fn outline(e: &impl std::fmt::Debug) -> String {
+    let text = format!("{e:?}");
+    let mut kinds: Vec<&str> = vec![];
+    for part in text.split('(') {
+        let name = &part[..part.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(part.len())];
+        if name.is_empty() { break; }
+        kinds.push(name);
+        if name.len() < part.len() { break; }
     }
+    let code = ["HRESULT(", "code: "].iter().find_map(|before| {
+        let rest = text.split_once(before)?.1;
+        let n = &rest[..rest.find(|c: char| !c.is_ascii_hexdigit() && c != 'x').unwrap_or(rest.len())];
+        (!n.is_empty()).then_some(n)
+    });
+    kinds.join("/") + &code.map_or(String::new(), |c| format!(" {c}"))
 }
 
 /// 不分大小寫的取代

@@ -273,9 +273,24 @@ test('紀錄：只送指令名稱，錯誤不帶專案內容；匯出、清除',
   const file = await downloaded(() => dlg('匯出紀錄').click()); assert.equal(file.name, 'dub-night-live-editor.log'); await page.getByText('匯出了').waitFor();
   const events = file.text.trim().split('\n').map((l) => JSON.parse(l)), names = events.filter((e) => e.type === 'command').map((e) => `${e.name}×${e.times}`);
   assert.deepEqual(names, ['copyDown×1', 'undo×2', 'redo×1', 'settings×1']);
-  const bad = events.filter((e) => e.type === 'error'); assert.deepEqual(bad.map((e) => e.message), ['TypeError: cannot read … of "abc"', 'Error: … failed']);
+  const bad = events.filter((e) => e.type === 'error'); assert.deepEqual(bad.map((e) => [e.kind, Object.keys(e).join()]), [['TypeError', 'type,kind,at,times'], ['Error', 'type,kind,at,times']]);
   for (const text of [...sent, file.text]) assert.doesNotMatch(text, /Secret|慢慢來|各種狀況|小桃|rich0001/);
   await dlg('清除紀錄').click(); await page.getByText('紀錄清除了').waitFor(); await dlg('匯出紀錄').click(); await page.getByText('還沒有紀錄').waitFor();
+});
+test('紀錄：錯誤只留種類和程式位置，沒開專案、沒引號、大小寫不同或換行的英文都不會留下', async () => {
+  await fetch(`${URL_}api/log`, { method: 'DELETE', headers: { 'X-DNL-Editor': '1' } }); await page.goto(URL_); await page.locator('.card').first().waitFor();
+  const thrown = async () => { await page.evaluate(() => {
+    const fail = (e) => window.dispatchEvent(new ErrorEvent('error', { error: e, message: 'Uncaught My Secret Show' })); const named = new Error('x'); named.name = 'My Secret Show';
+    fail(new TypeError("Cannot read properties of undefined (reading 'Secret')")); fail(new Error('MY SECRET show failed')); fail(new Error('two\n    at secretShow (secret.txt:1:2)\n    at Secret Show (index.js:1:2)')); fail(named); fail(null); fail('My Secret Show'); fail(Object.assign(new Error('secret'), { code: 'Secret Show' }));
+  }); await page.evaluate(() => window.__dnlDirty()); };
+  await thrown(); await open('rich'); await row('l1').locator('input').fill('My Secret Show'); await key('Escape'); await thrown();
+  const text = await until(async () => (await (await fetch(`${URL_}api/log`)).json()).text, (t) => [...t.matchAll(/"type":"error".*"times":(\d+)/g)].reduce((n, m) => n + Number(m[1]), 0) === 14); assert.doesNotMatch(text, /secret|show(?!Shelf)/i);
+  const seen = text.trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.type === 'error'); assert.ok(seen.every((e) => ['TypeError', 'Error'].includes(e.kind)) && seen.some((e) => e.kind === 'TypeError'));
+});
+test('紀錄：程式自己的錯誤有檔名和行列', async () => {
+  await fetch(`${URL_}api/log`, { method: 'DELETE', headers: { 'X-DNL-Editor': '1' } });
+  await page.addInitScript(() => { AudioContext.prototype.decodeAudioData = () => { throw new RangeError('My Secret Show'); }; }); await open(); await toast('聲音載入失敗');
+  const real = await until(async () => { await page.evaluate(() => window.__dnlDirty?.()).catch(() => {}); return (await (await fetch(`${URL_}api/log`)).json()).text; }, (t) => /"kind":"RangeError","at":"[\w.-]+\.js:\d+:\d+/.test(t)); assert.doesNotMatch(real, /secret/i);
 });
 test('紀錄：寫不進去時照常編輯和存檔', async () => {
   await page.route('**/api/log', (r) => r.abort()); await open(); await row('l1').locator('input').fill('照常'); await key('Escape'); await key('Control+d'); await page.evaluate(() => window.__dnlDirty()); await save(); assert.equal((await disk()).lines[0].text, '照常');

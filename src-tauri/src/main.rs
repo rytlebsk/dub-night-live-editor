@@ -2,7 +2,7 @@
 // 畫面是 tauri.conf.json 的 frontendDist，編譯時包進執行檔；外殼不認得裡面的內容。
 #![windows_subsystem = "windows"]
 
-use dnl_core::{api::{Api, Request, WindowAction}, handover, log::Log, update::{Updater, RELEASES}};
+use dnl_core::{api::{Api, Request, WindowAction}, handover, log::{outline, Log}, update::{Updater, RELEASES}};
 use std::collections::{HashMap, HashSet};
 use std::path::{absolute, Path, PathBuf};
 use std::ptr::null;
@@ -242,7 +242,7 @@ fn main() {
         })
         .run(tauri::generate_context!());
     if let Err(e) = result {
-        starting.write("start-failed", &[("message", starting.clean(&e.to_string()))]);
+        starting.write("start-failed", &[("why", outline(&e))]);
         if handover::Fresh::here().is_some() { std::process::exit(1); } // 舊版會換回來，不用等使用者按確定
         let text = format!("無法啟動。\n\n{e}\n\n如果是第一次使用，請確認已安裝 Microsoft Edge WebView2 Runtime。");
         unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide("Dub Night Live 編輯器").as_ptr(), MB_ICONERROR); }
