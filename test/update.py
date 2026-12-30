@@ -5,8 +5,8 @@
 import _winapi, base64, hashlib, http.server, io, json, os, shutil, subprocess, sys, tarfile, threading, time
 from pathlib import Path
 import psutil
-import win
-from shell import Page, btn, check_free, family, free
+import sound, win
+from shell import Page, btn, calm, check_free, family, free
 from win import App, until
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,7 +23,7 @@ def sha(f):
     try: return hashlib.sha256(Path(f).read_bytes()).hexdigest()
     except PermissionError: return ''  # 正在換檔的那一瞬間讀不到
 
-check_free()
+check_free(); sound.check_quiet()
 
 # 測試金鑰只留在不進 git 的 .test，和正式金鑰無關
 CACHE.mkdir(parents=True, exist_ok=True)
@@ -102,6 +102,7 @@ class Place:
     def log(self): f = self.dir / 'logs/editor.log'; return f.read_text('utf8') if f.exists() else ''
     def backups(self): return {str(f.relative_to(self.dir)): sha(f) for f in (self.dir / 'backups').rglob('*.json')}
     def close(self):
+        if self.running() and not calm(self.port): [p.kill() for p in self.running()]
         for h, *_ in win.visible(): win.close(h)
         gone = until(lambda: not self.running(), 15)
         if not gone: [p.kill() for p in self.running()]
@@ -119,7 +120,7 @@ update_now = lambda page: page.click(btn('更新並重開'))
 dialog = "document.getElementById('dialog').textContent"
 
 shutil.rmtree(T, ignore_errors=True); T.mkdir(parents=True)
-place = None
+place, listen = None, sound.Listen()
 try:
     # 舊版 → 新版：有未存的修改、有備份、有改過的設定
     publish(NEW, new_exe); place = Place('舊版 到 新版'); before = place.start(); page = place.page()
@@ -229,5 +230,6 @@ finally:
         for p in place.running():  # 只會是這支測試開的
             try: p.kill()
             except psutil.Error: pass
+listen.report(ok, win.boxes)
 print('全部通過' if not bad else f'{bad} 項失敗')
 sys.exit(bool(bad))

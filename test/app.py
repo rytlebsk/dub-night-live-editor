@@ -3,12 +3,12 @@
 import hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
 import psutil
-import win
+import sound, win
 from shell import Page, btn, check_free, family, free, listening
 from win import App, until
 
 ROOT = Path(__file__).resolve().parent.parent
-check_free()
+check_free(); sound.check_quiet()
 exe = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / 'src-tauri/target/release/Dub Night Live Editor.exe').resolve()
 T = ROOT / '.e2e'
 shutil.rmtree(T, ignore_errors=True)
@@ -41,6 +41,7 @@ meta = big / 'project.json'  # 換個標題，免得和測試專案認錯
 meta.write_text(meta.read_text('utf8').replace('測試專案', '大影片'), 'utf8')
 subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=40,noise=alls=60:allf=t', '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8', '-threads', '6', '-b:v', '12M', str(big / 'video.webm')], check=True)
 
+listen = sound.Listen()
 port = free()
 app = start(port)
 ports, pids = set(), set()
@@ -261,5 +262,6 @@ finally:
     for p in family(app.pid):  # 只會是這支測試開的
         try: p.kill()
         except psutil.Error: pass
+listen.report(ok, win.boxes)
 print('全部通過' if not bad else f'{bad} 項失敗')
 sys.exit(bool(bad))

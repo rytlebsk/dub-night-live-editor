@@ -1,4 +1,4 @@
-"""把 exe 開在另一個看不見的 Windows 桌面上：視窗是真的，但不會出現在使用者眼前，也不會搶焦點。"""
+"""把 exe 開在另一個看不見的 Windows 桌面上：視窗是真的，但不會出現在使用者眼前，也不會搶焦點或出聲。"""
 import ctypes as C, os, subprocess, threading, time
 from ctypes import wintypes as W
 
@@ -28,12 +28,15 @@ class PROCESS(C.Structure):
 NAME = f'dnl-e2e-{os.getpid()}'
 desktop = u.CreateDesktopW(NAME, None, None, 0, 0x10000000, None)
 assert desktop, C.get_last_error()
+# 影片靜音，對話框用沒有音效的圖示（1.5.0 起，更早的 exe 不認得）
+QUIET = {'DNL_QUIET': '1', 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS': '--mute-audio'}
+boxes = []  # 對話框出現的時間，給 sound.py 對照
 
 class App:
     def __init__(self, exe, args, env):
         si, pi = STARTUPINFO(), PROCESS()
         si.cb, si.desktop = C.sizeof(si), 'WinSta0\\' + NAME
-        block = C.create_unicode_buffer(''.join(f'{a}={b}\0' for a, b in sorted({**os.environ, **env}.items())) + '\0')
+        block = C.create_unicode_buffer(''.join(f'{a}={b}\0' for a, b in sorted({**os.environ, **QUIET, **env}.items())) + '\0')
         cmd = C.create_unicode_buffer(subprocess.list2cmdline([exe, *args]))
         if not k.CreateProcessW(None, cmd, None, None, False, 0x400, block, None, C.byref(si), C.byref(pi)): raise C.WinError(C.get_last_error())
         self.handle, self.pid = pi.process, pi.pid
@@ -54,7 +57,9 @@ class App:
     def main(self): return next((h for h, c, t in self.windows() if c not in ('#32770',) and rect(h)[2] > 300), None)
     def box(self, sec=6):
         """等訊息方塊出現，回傳 (hwnd, 內文)"""
-        return until(lambda: next(((h, texts(h)) for h, *_ in self.windows('#32770')), None), sec)
+        found = until(lambda: next(((h, texts(h)) for h, *_ in self.windows('#32770')), None), sec)
+        if found: boxes.append(time.time())
+        return found
 
 def visible():
     """這個桌面上所有看得見的大視窗：(hwnd, 程序, 標題)"""

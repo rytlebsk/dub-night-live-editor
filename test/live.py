@@ -7,8 +7,8 @@
 import hashlib, json, os, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
 import psutil
-import win
-from shell import Page, btn, check_free, family, free
+import sound, win
+from shell import Page, btn, calm, check_free, family, free
 from win import App, until
 
 ROOT, OLD, NAME = Path(__file__).resolve().parent.parent, '1.3.9', 'Dub Night Live Editor'
@@ -36,14 +36,14 @@ data = built.read_bytes()
 ok(f'公鑰和來源正確（{BASE}），有測試版的記號', key.encode() in data and BASE.encode() in data and b'127.0.0.1:5391' not in data and b'dnl-update-test-build' in data)
 if '--build' in sys.argv: print(built); sys.exit(bool(bad))
 
-check_free()
+check_free(); sound.check_quiet(); listen = sound.Listen()
 shutil.rmtree(T, ignore_errors=True); shutil.copytree(ROOT / 'test/demo', T / 'editor-projects/demo0001-0000-4000-8000-000000000001')
 exe = T / f'{NAME}.exe'; shutil.copy(built, exe); port = free()
 (T / 'backups/demo0001-0000-4000-8000-000000000001').mkdir(parents=True); shutil.copy(ROOT / 'test/demo/project.json', T / 'backups/demo0001-0000-4000-8000-000000000001/2026-01-01T00-00-00.000Z.json')
 kept = lambda: {str(f.relative_to(T)): sha(f) for d in ('editor-projects', 'backups') for f in (T / d).rglob('*') if f.is_file()}
 before = kept()
 args = ['--projects', str(T / 'editor-projects'), '--logs', str(T / 'logs'), '--window-state', str(T / 'window.json')]
-env = {'WEBVIEW2_USER_DATA_FOLDER': str(T / 'webview'), 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS': f'--remote-debugging-port={port} --remote-allow-origins=*'}
+env = {'WEBVIEW2_USER_DATA_FOLDER': str(T / 'webview'), 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS': f'--remote-debugging-port={port} --remote-allow-origins=* --mute-audio'}
 mine = lambda: [p for p in psutil.process_iter(['exe']) if p.info['exe'] and Path(p.info['exe']).parent == T]
 def updated():
     try: page = Page(port); return page if page.js("fetch('/api/about').then(r=>r.json()).then(a=>a.version)") == NEW and page.js("document.querySelectorAll('.card').length") == 1 else None
@@ -68,11 +68,13 @@ try:
         ok('專案和備份都沒變', len(before) > 1 and kept() == before, f'{len(before)} 個檔案')
         if page: ok('舊版留在旁邊', sha(T / f'{NAME} (old {OLD}).exe') == sha(built)); page.shot(T / '更新後.png')
 finally:
-    for h, *_ in win.visible(): win.close(h)
+    if mine() and calm(port):
+        for h, *_ in win.visible(): win.close(h)
     if not until(lambda: not mine(), 15):
         for p in mine():
             for q in family(p.pid):
                 try: q.kill()
                 except psutil.Error: pass
+listen.report(ok, win.boxes)
 print('全部通過' if not bad else f'{bad} 項失敗')
 sys.exit(bool(bad))

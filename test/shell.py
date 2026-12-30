@@ -21,11 +21,11 @@ def listening(pids): return sorted({c.laddr.port for c in psutil.net_connections
 btn = lambda text: f"[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith({json.dumps(text)}))"
 
 class Page:
-    def __init__(self, port):
+    def __init__(self, port, sec=20):
         def find():
             try: return next((t for t in json.load(urllib.request.urlopen(f'http://127.0.0.1:{port}/json', timeout=1)) if t['type'] == 'page'), None)
             except OSError: return None
-        t = until(find, 20)
+        t = until(find, sec)
         assert t, '連不上除錯埠'
         self.ws, self.n = connect(t['webSocketDebuggerUrl'], max_size=None), 0
     def cmd(self, method, wait=True, **params):
@@ -56,3 +56,8 @@ class Page:
     def key(self, key, code, vk, ctrl=False):
         for kind in ('rawKeyDown', 'keyUp'): self.cmd('Input.dispatchKeyEvent', type=kind, key=key, code=code, windowsVirtualKeyCode=vk, modifiers=2 if ctrl else 0)
     def shot(self, file): Path(file).write_bytes(base64.b64decode(self.cmd('Page.captureScreenshot')['data']))
+
+def calm(port):
+    """關閉前先讓畫面回答沒有修改，舊版 exe 才不會跳出會響的對話框。畫面沒回應就回傳 False，這時要直接結束程序"""
+    try: return Page(port, 2).js('window.__dnlDirty=()=>false;1') == 1
+    except (AssertionError, OSError, TimeoutError): return False

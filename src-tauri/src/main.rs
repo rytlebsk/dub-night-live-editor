@@ -21,7 +21,7 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
 use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONWARNING, MB_YESNO, SW_SHOWNORMAL,
+    MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONQUESTION, MB_ICONWARNING, MB_YESNO, SW_SHOWNORMAL,
 };
 
 const GAME: &str = "Dub Night Live.exe";
@@ -93,6 +93,9 @@ fn language(window: &WebviewWindow) -> String {
     eval(window, "document.documentElement.lang".into()).unwrap_or_default().trim_matches('"').to_owned()
 }
 
+/// 對話框的圖示，Windows 會照圖示播音效。測試時換成沒有音效的，才不會一直響
+fn icon(normal: u32) -> u32 { if std::env::var_os("DNL_QUIET").is_some() { MB_ICONQUESTION } else { normal } }
+
 /// 問畫面有沒有還沒存的修改，再決定關不關。在背景執行緒跑，畫面卡死也不會連外殼一起卡住。
 fn close(window: WebviewWindow, api: Arc<Api>) {
     let question = match ask(&window, "__dnlDirty") {
@@ -102,7 +105,7 @@ fn close(window: WebviewWindow, api: Arc<Api>) {
     };
     if let Some((question, title)) = question {
         let owner = window.hwnd().map_or(std::ptr::null_mut(), |h| h.0);
-        let yes = unsafe { MessageBoxW(owner, wide(question).as_ptr(), wide(title).as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) } == IDYES;
+        let yes = unsafe { MessageBoxW(owner, wide(question).as_ptr(), wide(title).as_ptr(), MB_YESNO | icon(MB_ICONWARNING) | MB_DEFBUTTON2) } == IDYES;
         if !yes { return; }
     }
     api.finish_writes(Duration::from_secs(5));
@@ -265,7 +268,7 @@ fn main() {
         starting.write("start-failed", &[("why", outline(&e))]);
         if handover::Fresh::here().is_some() { std::process::exit(1); } // 舊版會換回來，不用等使用者按確定
         let why = text::system().cannot_start.replace("{reason}", &e.to_string());
-        unsafe { MessageBoxW(std::ptr::null_mut(), wide(&why).as_ptr(), wide(text::system().app).as_ptr(), MB_ICONERROR); }
+        unsafe { MessageBoxW(std::ptr::null_mut(), wide(&why).as_ptr(), wide(text::system().app).as_ptr(), icon(MB_ICONERROR)); }
         std::process::exit(1);
     }
 }
