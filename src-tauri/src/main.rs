@@ -126,9 +126,13 @@ fn main() {
     let running = std::env::current_exe().unwrap_or_default();
     if handover::finish(&log, &running, env!("CARGO_PKG_VERSION")) || handover::must_yield() { return; }
     let starting = log.clone();
+    let mut remember = tauri_plugin_window_state::Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED);
+    // 測試用自己的檔案，才不會改到使用者記住的視窗位置。完整路徑會取代預設的資料夾
+    if let Some(file) = arg("--window-state").and_then(|f| absolute(f).ok()) { remember = remember.with_filename(file.to_string_lossy()); }
+    let remember = remember.build();
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
-        .plugin(tauri_plugin_window_state::Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build())
+        .plugin(remember)
         .register_asynchronous_uri_scheme_protocol("dnl", |ctx, req, responder| {
             let api = ctx.app_handle().state::<Arc<Api>>().inner().clone();
             tauri::async_runtime::spawn_blocking(move || {

@@ -11,7 +11,7 @@ u.EnumChildWindows.argtypes = [W.HWND, PROC, W.LPARAM]
 u.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
 u.GetWindowRect.argtypes = [W.HWND, C.POINTER(W.RECT)]
 u.SetWindowPos.argtypes = [W.HWND, W.HWND, C.c_int, C.c_int, C.c_int, C.c_int, W.UINT]
-u.IsWindowVisible.argtypes = u.IsIconic.argtypes = [W.HWND]
+u.IsWindowVisible.argtypes = u.IsIconic.argtypes = u.IsZoomed.argtypes = [W.HWND]
 k.OpenProcess.restype = W.HANDLE
 k.WaitForSingleObject.argtypes = [W.HANDLE, W.DWORD]
 k.GetExitCodeProcess.argtypes = [W.HANDLE, C.POINTER(W.DWORD)]
@@ -70,6 +70,9 @@ def texts(h):
     u.EnumChildWindows(h, PROC(each), 0)
     return ' | '.join(out)
 def rect(h): r = W.RECT(); u.GetWindowRect(h, C.byref(r)); return r.left, r.top, r.right - r.left, r.bottom - r.top
+def place(h, x, y, w, height):
+    if u.IsZoomed(h): u.ShowWindow(W.HWND(h), 9)
+    u.SetWindowPos(h, None, x, y, w, height, 0x14); time.sleep(0.3)
 def press(box, button): u.PostMessageW(box, 0x111, button, 0)  # WM_COMMAND；IDYES=6、IDNO=7
 def close(h): u.PostMessageW(h, 0x10, 0, 0)  # WM_CLOSE
 def until(fn, sec=15):

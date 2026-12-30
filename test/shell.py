@@ -1,5 +1,5 @@
-"""test/app.py 和 test/update.py 共用：確認沒有別的編輯器開著、用除錯埠操作畫面、還原使用者的視窗位置。"""
-import atexit, base64, json, os, socket, sys, time, urllib.request
+"""test/app.py 和 test/update.py 共用：確認沒有別的編輯器開著、用除錯埠操作畫面。"""
+import base64, json, socket, sys, time, urllib.request
 from pathlib import Path
 import psutil
 from websockets.sync.client import connect
@@ -54,13 +54,3 @@ class Page:
     def key(self, key, code, vk, ctrl=False):
         for kind in ('rawKeyDown', 'keyUp'): self.cmd('Input.dispatchKeyEvent', type=kind, key=key, code=code, windowsVirtualKeyCode=vk, modifiers=2 if ctrl else 0)
     def shot(self, file): Path(file).write_bytes(base64.b64decode(self.cmd('Page.captureScreenshot')['data']))
-
-# exe 會改寫使用者記住的視窗位置，--projects 隔不開。先記下原本的內容，不管怎麼結束都還原
-def keep_window_state():
-    WINDOW = Path(os.environ['APPDATA']) / 'dev.rytlebsk.dnl-editor/.window-state.json'
-    remembered = WINDOW.read_bytes() if WINDOW.exists() else None
-    def restore_window():
-        if remembered is not None: WINDOW.write_bytes(remembered)
-        else: WINDOW.unlink(missing_ok=True)
-    atexit.register(restore_window)
-    WINDOW.unlink(missing_ok=True)  # 從預設大小開始；沿用最大化的視窗，下面的尺寸檢查會不準

@@ -4,7 +4,7 @@ import hashlib, json, os, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
 import psutil
 import win
-from shell import Page, btn, check_free, family, free, keep_window_state, listening
+from shell import Page, btn, check_free, family, free, listening
 from win import App, until
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -26,7 +26,7 @@ def ok(name, cond, note=''):
 def start(port=None):
     env = {'WEBVIEW2_USER_DATA_FOLDER': str(T / 'webview')}
     if port: env['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = f'--remote-debugging-port={port} --remote-allow-origins=* --mute-audio'
-    return App(str(exe), ['--projects', str(projects), '--backups', str(backups), '--logs', str(logs)], env)
+    return App(str(exe), ['--projects', str(projects), '--backups', str(backups), '--logs', str(logs), '--window-state', str(T / 'window.json')], env)
 def gone(app, pids):
     code = app.wait(12)
     left = until(lambda: not [p for p in pids if psutil.pid_exists(p)], 8)
@@ -41,8 +41,6 @@ meta = big / 'project.json'  # 換個標題，免得和測試專案認錯
 meta.write_text(meta.read_text('utf8').replace('測試專案', '大影片'), 'utf8')
 subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=40,noise=alls=60:allf=t', '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8', '-threads', '6', '-b:v', '12M', str(big / 'video.webm')], check=True)
 
-keep_window_state()
-
 port = free()
 app = start(port)
 ports, pids = set(), set()
@@ -50,6 +48,7 @@ def watch():
     now = {p.pid for p in family(app.pid)}; pids.update(now); ports.update(listening(now))
 try:
     page = Page(port)
+    win.place(app.main(), 40, 40, 1456, 939)  # 面板的檢查和視窗大小有關，不受開啟時的大小影響
     ok('專案清單', page.until("document.querySelectorAll('.card').length===2"), f'{page.js("location.href")} {page.js("isSecureContext")}')
     watch()
 

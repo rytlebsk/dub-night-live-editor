@@ -6,7 +6,7 @@ import base64, hashlib, http.server, json, os, shutil, subprocess, sys, threadin
 from pathlib import Path
 import psutil
 import win
-from shell import Page, btn, check_free, family, free, keep_window_state
+from shell import Page, btn, check_free, family, free
 from win import App, until
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -80,7 +80,7 @@ class Place:
         self.port = free()
         self.env = {'WEBVIEW2_USER_DATA_FOLDER': str(self.dir / 'webview'), 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS': f'--remote-debugging-port={self.port} --remote-allow-origins=* --mute-audio'}
     def start(self, exe=None):  # 不給 --backups，確認備份還是放在 exe 旁邊
-        return App(str(exe or self.exe), ['--projects', str(self.dir / 'editor-projects'), '--logs', str(self.dir / 'logs')], self.env)
+        return App(str(exe or self.exe), ['--projects', str(self.dir / 'editor-projects'), '--logs', str(self.dir / 'logs'), '--window-state', str(self.dir / 'window.json')], self.env)
     def page(self):
         page = Page(self.port); page.until("document.querySelectorAll('.card').length===1"); return page
     def exes(self): return sorted(f.name for f in self.dir.iterdir() if f.is_file() and f.suffix in ('.exe', '.tmp'))
@@ -109,7 +109,6 @@ update_now = lambda page: page.click(btn('更新並重開'))
 dialog = "document.getElementById('dialog').textContent"
 
 shutil.rmtree(T, ignore_errors=True); T.mkdir(parents=True)
-keep_window_state()
 place = None
 try:
     # 舊版 → 新版：有未存的修改、有備份、有改過的設定
