@@ -393,6 +393,7 @@
   "settings.support": "問題回報",
   "settings.language": "語言（Language）",
   "settings.followWindows": "跟著 Windows",
+  "settings.aiTranslated": "這個語言由 AI 翻譯。看到不自然的地方，歡迎回報。",
   "settings.autosave": "自動存檔",
   "settings.autosaveNote": "有修改時，每隔這段時間存一次。遊戲執行中會暫停。",
   "settings.off": "關閉",

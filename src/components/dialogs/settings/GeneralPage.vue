@@ -3,9 +3,9 @@ import { computed, ref, shallowRef } from 'vue';
 import { updateProblem, type Release } from '../../../lib/api';
 import { AUTOSAVE_MINUTES, settings } from '../../../state/settings';
 import { checkNow, openDownloads } from '../../../state/updates';
-import { choices, t } from '../../../i18n';
+import { BASE, choices, language, t } from '../../../i18n';
 
-defineEmits<{ done: [found: Release] }>();
+defineEmits<{ done: [found: Release]; report: [] }>();
 // 選過的語言已經沒有時，實際上是跟著 Windows，選單也這樣顯示
 const picked = computed({ get: () => (choices.value.some((c) => c.code === settings.language) ? settings.language : ''), set: (code) => { settings.language = code; } });
 const status = shallowRef<() => string>(() => ''), found = ref<Release | null>(null), checking = ref(false), manual = ref(false);
@@ -27,6 +27,10 @@ async function check() {
       <option value="">{{ t('settings.followWindows') }}</option>
       <option v-for="c in choices" :key="c.code" :value="c.code" :lang="c.code">{{ c.name }}</option>
     </select>
+    <template v-if="language !== BASE">
+      <p class="beside">{{ t('settings.aiTranslated') }}</p>
+      <button type="button" class="small" @click="$emit('report')">{{ t('settings.support') }}</button>
+    </template>
   </div>
   <div class="option">
     <label for="autosave">{{ t('settings.autosave') }}</label>

@@ -16,7 +16,7 @@ if (key && !bytes.includes(key)) throw new Error('exe 裡的公鑰和 src-tauri/
 await fs.rm(out, { recursive: true, force: true });
 await fs.mkdir(path.join(out, NAME), { recursive: true });
 await fs.copyFile(exe, path.join(out, NAME, `${NAME}.exe`));
-await fs.copyFile(path.join(root, 'dev/說明.txt'), path.join(out, NAME, '說明.txt'));
+await fs.copyFile(path.join(root, 'dev/README.txt'), path.join(out, NAME, 'README.txt'));
 await fs.copyFile(path.join(root, 'LICENSE'), path.join(out, NAME, 'LICENSE.txt'));
 await fs.rm(zip, { force: true });
 execFileSync(path.join(process.env.WINDIR, 'System32', 'tar.exe'), ['-a', '--options', 'zip:hdrcharset=UTF-8', '-cf', zip, '-C', out, NAME], { stdio: 'inherit' });

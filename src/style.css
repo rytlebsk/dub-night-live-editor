@@ -187,6 +187,8 @@ dialog:has(.settings) { width: min(640px, calc(100vw - 32px)); }
 #settings-page { overflow: auto; padding: 14px 8px 4px 2px; }
 .option { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .option p { grid-column: 1 / -1; margin: 0; color: var(--dim); font-size: 13px; }
+.option p.beside { grid-column: 1; }
+.option .small { font-size: 13px; padding: 3px 9px; justify-self: end; }
 dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; }
 dialog dt { font-family: var(--mono); font-size: 13px; } dialog dd { margin: 0; color: var(--dim); }
 .support h3:first-child { margin-top: 0; }

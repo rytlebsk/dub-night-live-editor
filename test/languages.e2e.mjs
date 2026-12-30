@@ -136,6 +136,10 @@ test('切換語言馬上生效，不影響還沒存的修改、選取、播放�
   const menu = page.locator('#language'); assert.deepEqual(await menu.locator('option').allTextContents().then((all) => all.slice(1)), ['繁體中文', await page.evaluate(() => window.__languages.en), '日本語']); assert.equal(await menu.inputValue(), 'en');
   await menu.focus(); await menu.selectOption('ja'); assert.equal(await page.evaluate(() => `${document.documentElement.lang} ${document.activeElement.id}`), 'ja language'); assert.equal(await text('#save'), 'ほぞん');
   await menu.selectOption(''); assert.deepEqual([await page.evaluate(() => document.documentElement.lang), await text('#language option'), await text('#save')], ['zh-TW', '跟著 Windows', '存檔']);
+  // 繁體中文以外的語言說明是 AI 翻譯，按鈕直接到「問題回報」
+  const hint = page.locator('#settings-page .beside'), general = page.locator('#settings-general'); assert.equal(await hint.count(), 0); await menu.selectOption('en'); assert.match(await hint.textContent(), /^\[/);
+  await page.locator('#settings-page .small').click(); assert.equal(await page.evaluate(() => document.activeElement.id), 'settings-support'); assert.equal(await page.locator('#settings-support').getAttribute('aria-selected'), 'true');
+  await general.click(); await use(''); assert.equal(await hint.count(), 0);
   await use('xx'); assert.equal(await menu.inputValue(), ''); assert.equal(await page.evaluate(() => document.documentElement.lang), 'zh-TW'); await use(''); assert.deepEqual(page.errors, []);
   await page.context().close();
 });

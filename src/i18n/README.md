@@ -75,6 +75,7 @@
 - `support.system`：也會填進 GitHub 的回報頁。
 - `keys.mouse.*`、`keys.translating.*`：`.key` 是按鍵或滑鼠動作，`.text` 是效果。
 - `settings.language`：後面保留英文的 Language，選錯語言的人才找得回來。英文只要寫 Language。
+- `settings.aiTranslated`：介面不是繁體中文時，顯示在語言選單下面，旁邊是「問題回報」的按鈕。
 - `errors.*`：常常接在別的句子後面，例如「自動存檔失敗：磁碟空間不夠」，所以句尾不加句號。
 - `errors.unknown`、`update.rolledBackText`：裡面提到「設定」和「問題回報」，要和 `common.settings`、`settings.support` 的譯文一樣，使用者才找得到。別的句子用引號提到按鈕或分頁時也是。
 - `errors.server`：`{detail}` 是 Windows 的錯誤編號。

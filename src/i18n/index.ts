@@ -10,7 +10,8 @@ export type Under<P extends string> = Key extends infer K ? (K extends `${P}.${i
 type Values = Record<string, string | number>;
 type Vars<K extends Key> = [Keys[K]] extends [never] ? [] : [vars: Record<Keys[K], string | number>];
 
-const BASE = 'zh-TW', FALLBACK = 'en'; // BASE 的項目一定齊全
+export const BASE = 'zh-TW'; // 項目一定齊全，也是唯一不是翻譯來的語言
+const FALLBACK = 'en';
 interface Language { code: string; messages: Readonly<Record<string, string>>; plural: Intl.PluralRules }
 // 之後要讀使用者自己的語言檔，也是加進這裡
 const languages = shallowReactive(new Map<string, Language>());
