@@ -91,6 +91,7 @@ def restore_window():
     if remembered is not None: WINDOW.write_bytes(remembered)
     else: WINDOW.unlink(missing_ok=True)
 atexit.register(restore_window)
+WINDOW.unlink(missing_ok=True)  # 從預設大小開始；沿用最大化的視窗，下面的尺寸檢查會不準
 
 port = free()
 app = start(port)
@@ -164,6 +165,16 @@ try:
     page.cmd('Input.insertText', text='改過😀')
     ok('編輯後是未存狀態', page.until(state + "==='有修改還沒存檔'") and page.js('window.__dnlDirty()') is True)
     ok('編輯不會先動到檔案', FILE.read_bytes() == before)
+    # 翻譯頁：輸入法組字、確定、Enter 換列
+    page.click(btn('翻譯')); page.until("document.querySelector('[aria-label=新增翻譯語言]')", 5)
+    page.js("(()=>{const s=document.querySelector('[aria-label=新增翻譯語言]');s.value='ja';s.dispatchEvent(new Event('change'))})()")
+    cell = lambda n: f"document.querySelectorAll('.row.translation textarea')[{n}]"
+    page.click(cell(0)); page.cmd('Input.imeSetComposition', text='まって', selectionStart=3, selectionEnd=3)
+    page.key('Process', 'Enter', 229)
+    ok('組字途中的 Enter 不換列', page.js(f'document.activeElement==={cell(0)}'))
+    page.cmd('Input.insertText', text='待って'); page.key('Enter', 'Enter', 13)
+    ok('填好後 Enter 到下一列', page.until(f'document.activeElement==={cell(1)}') and page.js(f'{cell(0)}.value') == '待って', page.js(f'{cell(0)}.value'))
+    page.shot('translations.png')
     # 遊戲偵測只看程序名稱，用改了名的 ping.exe 假裝遊戲開著
     fake = T / 'Dub Night Live.exe'
     shutil.copy(Path(os.environ['WINDIR']) / 'System32/ping.exe', fake)
@@ -178,6 +189,7 @@ try:
     ok('存檔完成', page.until(state + "==='已存檔'"))
     after = FILE.read_text('utf8')
     ok('檔案真的變了', '改過😀' in after and after.encode() != before)
+    ok('翻譯存進檔案', [x['text'] for x in json.loads(after)['translations']['ja'].values()] == ['待って'])
     kept = list((backups / ID).iterdir())
     ok('備份是存檔前的內容', len(kept) == 1 and kept[0].read_bytes() == before, kept[0].name)
     node_same = subprocess.run(['node', '-e', "const t=require('fs').readFileSync(process.argv[1],'utf8');process.exit(JSON.stringify(JSON.parse(t),null,2)===t?0:1)", str(FILE)]).returncode
