@@ -88,6 +88,18 @@ label.check { display: inline-flex; align-items: center; gap: 6px; cursor: point
 .row input:focus { background: var(--bg); border-color: var(--dim); outline: none; }
 .row.on { background: var(--raise); }
 .row.now .num { color: var(--text); font-weight: 700; }
+/* 翻譯：原文和譯文並排，面板窄時上下排 */
+.row.translation { grid-template-columns: 74px 96px minmax(0, 1fr) minmax(0, 1fr); align-items: start; padding-block: 3px; }
+.translation .num, .translation .who, .translation .source { padding-block: 4px; line-height: 1.5; }
+.translation .who { white-space: normal; overflow-wrap: anywhere; }
+.translation .source { white-space: pre-wrap; overflow-wrap: anywhere; }
+.translation textarea { field-sizing: content; resize: none; padding: 3px 6px; max-height: 12em; background: var(--bg); }
+.translation textarea:focus { border-color: var(--dim); outline: none; }
+.translation .flags { grid-column: 3 / -1; justify-content: flex-end; }
+.flags { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 12px; color: var(--warn); }
+.flags button { font-size: 12px; padding: 1px 8px; color: var(--text); }
+.tools select { font-size: 13px; padding: 3px 6px; max-width: 100%; } .tools select[aria-label^=新增] { width: 8em; }
+.note { font-size: 13px; margin: 8px 0; }
 .empty { color: var(--dim); padding: 20px 8px; display: grid; gap: 10px; justify-items: start; }
 
 .field { display: grid; gap: 4px; margin-bottom: 12px; }
@@ -182,7 +194,13 @@ dialog dl.keys .clash { grid-column: 1 / -1; flex-wrap: wrap; padding: 8px 10px;
   .tl-bar { flex-wrap: wrap; gap: 4px 8px; padding: 4px 8px; } #zoom { width: 90px; }
 }
 @container (max-width: 250px) { .time { flex-wrap: wrap; } .time input { flex: 1 0 90px; } }
-@container (max-width: 360px) { .row { grid-template-columns: 68px 58px minmax(0, 1fr); gap: 4px; } }
+.translations { container: translations / inline-size; }
+@container translations (max-width: 500px) {
+  .row.translation { grid-template-columns: 74px minmax(0, 1fr); padding-block: 6px; }
+  .translation .source, .translation textarea, .translation .flags { grid-column: 1 / -1; margin-left: 8px; } .translation textarea { width: auto; }
+  .translation .num, .translation .who, .translation .source { padding-block: 0; }
+}
+@container (max-width: 360px) { .row:not(.translation) { grid-template-columns: 68px 58px minmax(0, 1fr); gap: 4px; } }
 @media (max-width: 720px) {
   :root { --head: 84px; }
   #editor { height: auto; grid-template-rows: auto auto; }

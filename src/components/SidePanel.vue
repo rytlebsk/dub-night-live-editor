@@ -6,13 +6,14 @@ import CastPane from './CastPane.vue';
 import CheckPane from './CheckPane.vue';
 import InfoPane from './InfoPane.vue';
 import LinesPane from './LinesPane.vue';
+import TranslationsPane from './TranslationsPane.vue';
 
-const panes = { lines: LinesPane, cast: CastPane, info: InfoPane };
+const panes = { lines: LinesPane, translations: TranslationsPane, cast: CastPane, info: InfoPane };
 const findings = computed(() => check(project.value));
 const tabs = computed<Record<Tab, string>>(() => {
   const fails = findings.value.filter((f) => f.level === 'fail').length;
   return {
-    lines: `台詞 ${project.value.lines.length}`, cast: `角色 ${project.value.characters.length}`,
+    lines: `台詞 ${project.value.lines.length}`, translations: '翻譯', cast: `角色 ${project.value.characters.length}`,
     info: '專案資訊', check: fails ? `檢查（${fails}）` : '檢查',
   };
 });

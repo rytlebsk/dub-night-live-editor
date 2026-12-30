@@ -849,6 +849,77 @@ test('檢查：數量、選取、前往', async () => {
   await tab('檢查'); await page.locator('.finding', { hasText: '沒有頭像' }).getByRole('button', { name: '前往' }).click(); await page.locator('.cast').first().waitFor();
 });
 
+/* ---------- 翻譯 ---------- */
+const trow = (id) => page.locator(`.row.translation[data-id="${id}"]`), cell = (id) => trow(id).locator('textarea');
+const addLang = (code) => page.getByLabel('新增翻譯語言').selectOption(code), langs = () => page.getByLabel('翻譯語言', { exact: true });
+const by = (name) => page.locator('.filters button', { hasText: name }), focusedRow = () => page.evaluate(() => document.activeElement.closest('.row')?.dataset.id);
+const shownRows = () => page.locator('.row.translation').evaluateAll((els) => els.map((e) => e.dataset.id));
+
+test('翻譯：新增、切換、移除語言，移除要確認而且能復原', async () => {
+  await open(); await tab('翻譯'); await page.getByText('還沒有翻譯').waitFor(); assert.equal(await langs().count(), 0);
+  assert.equal(await page.getByLabel('新增翻譯語言').locator('option').count(), 32); // 32 種去掉原文，加上提示
+  await addLang('ja'); assert.equal((await langs().locator('option:checked').textContent()).trim(), '日文 0 / 11'); await page.getByText('全部翻完才會隨片段發布').waitFor();
+  await cell('l1').fill('待ってよ！'); await addLang('en'); assert.match(await langs().locator('option:checked').textContent(), /英文 0 \/ 11/); assert.equal(await cell('l1').inputValue(), '');
+  await langs().selectOption('ja'); assert.equal(await cell('l1').inputValue(), '待ってよ！');
+  const remove = page.getByRole('button', { name: '移除這個語言' }); await remove.click(); await page.getByText('會刪掉日文的 1 句譯文').waitFor(); await dlg('取消').click(); assert.equal(await cell('l1').inputValue(), '待ってよ！');
+  await remove.click(); await dlg('移除').click(); assert.match(await langs().locator('option:checked').textContent(), /英文/); await key('Control+z'); await langs().selectOption('ja'); assert.equal(await cell('l1').inputValue(), '待ってよ！');
+  await save(); assert.deepEqual((await disk()).translations, { ja: { l1: { text: '待ってよ！', src: '等等我們！' } }, en: {} });
+});
+test('翻譯：合唱一列，填一次套用整組；譯文不同時分開，輸入途中不合併', async () => {
+  await open(); await tab('翻譯'); await addLang('ja'); assert.equal((await shownRows()).length, 9); assert.equal(await trow('l9').locator('.who').textContent(), '小桃、阿藍、檸檬');
+  await cell('l9').click(); assert.deepEqual(await on(), ['l10', 'l11', 'l9']); await page.keyboard.type('歌おう'); await save(); const ja = (await disk()).translations.ja; assert.deepEqual([ja.l9, ja.l10, ja.l11], Array(3).fill({ text: '歌おう', src: '一起唱！' }));
+  await blk('l10').click(); await insp(page).getByText('合唱 3 句一起改').waitFor(); await insp(page).getByLabel('日文翻譯').fill('歌うよ'); assert.equal(await cell('l9').inputValue(), '歌うよ');
+  const p = await disk(); p.translations.ja.l10.text = '別'; await fs.writeFile(projectFile('demo'), JSON.stringify(p)); await key('Escape'); page.once('dialog', (d) => d.accept()); await page.goto('about:blank'); await open(); await tab('翻譯');
+  assert.equal((await shownRows()).length, 10); await cell('l10').click(); await key('Control+a'); await page.keyboard.type('歌おう'); assert.equal(await focusedRow(), 'l10'); await page.keyboard.type('よ'); assert.equal(await cell('l9').inputValue(), '歌おう'); // 途中剛好相同，另一列不受影響
+  await key('Backspace'); await key('Escape'); await until(async () => (await shownRows()).length, 9);
+});
+test('翻譯：鍵盤、輸入法、選取和播放點', async () => {
+  await open(); await tab('翻譯'); await addLang('ja'); await trow('l2').locator('.num').click(); assert.deepEqual(await on(), ['l2']); assert.equal(await secs(), 0);
+  await trow('l2').locator('.num').click({ modifiers: ['Alt'] }); await until(secs, 5.2); assert.match(await trow('l2').getAttribute('class'), /now/);
+  await cell('l1').click(); await page.keyboard.type('一'); await key('Shift+Enter'); await page.keyboard.type('二'); assert.equal(await cell('l1').inputValue(), '一\n二');
+  await key('ArrowUp'); assert.equal(await focusedRow(), 'l1'); await key('ArrowDown'); assert.equal(await focusedRow(), 'l1'); await key('ArrowDown'); assert.equal(await focusedRow(), 'l2'); await until(secs, 5.2);
+  await key('Enter'); assert.equal(await focusedRow(), 'l3'); assert.deepEqual(await on(), ['l3']); await key('ArrowUp'); await key('ArrowUp'); assert.equal(await focusedRow(), 'l1');
+  for (const init of [{ isComposing: true }, { keyCode: 229 }]) { const kept = await page.evaluate((more) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...more })), init); assert.ok(kept); assert.equal(await focusedRow(), 'l1'); }
+  await cell('l9').click(); await key('Enter'); assert.equal(await focusedRow(), 'l9'); assert.equal(await cell('l9').inputValue(), ''); // 最後一列
+  await trow('l3').locator('.who').click(); await trow('l9').locator('.who').click({ modifiers: ['Control'] }); assert.deepEqual(await on(), ['l10', 'l11', 'l3', 'l9']); await trow('l9').locator('.who').click({ modifiers: ['Control'] }); assert.deepEqual(await on(), ['l3']);
+  await trow('l5').locator('.who').click({ modifiers: ['Shift'] }); assert.deepEqual(await on(), ['l3', 'l4', 'l5']);
+  await blk('l11').click(); await until(() => trow('l9').evaluate((el) => { const a = el.getBoundingClientRect(), b = document.getElementById('pane').getBoundingClientRect(); return a.top >= b.top - 1 && a.bottom <= b.bottom + 1; }), true);
+});
+test('翻譯：篩選；剛填好的不會消失；原文已變更可以保留；打字是一步復原', async () => {
+  await open('rich'); await tab('翻譯'); assert.equal(await by('全部').textContent(), '全部 13'); assert.equal(await by('未翻').textContent(), '未翻 12');
+  await by('未翻').click(); const before = await shownRows(); assert.ok(!before.includes('l1')); await cell('l2').click(); await page.keyboard.type('あと三分', { delay: 30 }); assert.equal(await by('未翻').textContent(), '未翻 11'); assert.equal(await focusedRow(), 'l2');
+  await key('Enter'); assert.deepEqual(await shownRows(), before); await key('Escape'); await by('未翻').click(); assert.ok(!(await shownRows()).includes('l2'));
+  await key('Control+z'); assert.equal(await by('未翻').textContent(), '未翻 12'); await key('Control+y'); assert.equal(await by('未翻').textContent(), '未翻 11');
+  await tab('台詞'); await row('l1').locator('input').fill('等一下！'); await key('Escape'); await tab('檢查'); await page.locator('.finding', { hasText: '日文翻譯有 1 句的原文已變更' }).getByRole('button', { name: '前往' }).click();
+  assert.deepEqual(await shownRows(), ['l1']); assert.equal(await by('原文已變更').getAttribute('aria-pressed'), 'true'); await trow('l1').getByRole('button', { name: '保留目前翻譯' }).click(); assert.equal(await by('原文已變更').textContent(), '原文已變更 0');
+  assert.deepEqual(await shownRows(), ['l1']); await cell('l1').fill('あ'.repeat(60)); await trow('l1').getByText('太長，可能來不及唸').waitFor(); await by('過長').click(); assert.deepEqual(await shownRows(), ['l1']);
+  await save(); assert.equal((await disk('rich')).translations.ja.l1.src, '等一下！');
+});
+test('翻譯：全部翻完的說明；清單外的語言照樣顯示；檢視欄選多句時沒有翻譯', async () => {
+  const p = await disk(); p.translations = { xx: Object.fromEntries(p.lines.map((l) => [l.id, { text: 'ok', src: l.text }])), 'zh-hant': {} }; p.language = 'zh-TW'; await fs.writeFile(projectFile('demo'), JSON.stringify(p));
+  await open(); await tab('翻譯'); assert.deepEqual(await langs().locator('option').allTextContents(), ['xx 11 / 11']); await page.getByText('全部翻完了，發布時會隨片段提供').waitFor();
+  await blk('l1').click(); assert.equal(await insp(page).getByLabel('xx翻譯').inputValue(), 'ok'); await blk('l2').click({ modifiers: ['Control'] }); assert.equal(await insp(page).getByLabel('xx翻譯').count(), 0);
+  await tab('檢查'); assert.equal(await page.locator('.finding', { hasText: '翻譯' }).count(), 0);
+});
+test('翻譯：窄面板上下排，縮放 125% 和 150% 都沒有橫向捲動', async () => {
+  const p = await disk(); p.lines[1].text = '很長'.repeat(60); await fs.writeFile(projectFile('demo'), JSON.stringify(p));
+  for (const factor of [1, 1.25, 1.5]) for (const width of [1500, 900, 640]) {
+    const small = await (await browser.newContext({ viewport: { width: Math.round(width / factor), height: 700 }, deviceScaleFactor: factor })).newPage(); await small.goto(`${URL_}#${IDS.demo}`); await small.locator('.blk').first().waitFor();
+    await small.getByRole('tab', { name: '翻譯' }).click(); await small.getByLabel('新增翻譯語言').selectOption('ja'); await small.locator('.row.translation textarea').first().fill('long'.repeat(40));
+    const r = await small.evaluate(() => { const pane = document.getElementById('pane'), a = document.querySelector('.row.translation .source').getBoundingClientRect(), b = document.querySelector('.row.translation textarea').getBoundingClientRect(); return { over: pane.scrollWidth - pane.clientWidth, stacked: b.top >= a.bottom - 1, w: b.width, pane: document.querySelector('.translations').clientWidth }; });
+    assert.ok(r.over <= 0 && r.w > 120 && r.stacked === r.pane <= 500, JSON.stringify({ factor, width, ...r })); await small.context().close();
+  }
+});
+test('翻譯：300 句、3 和 16 個角色，打字順暢', async () => {
+  for (const roles of [3, 8, 16]) {
+    const p = await disk('big'); while (p.characters.length < roles) p.characters.push({ id: `k${p.characters.length}`, name: `角色 ${p.characters.length}`, color: '#5b8cff' }); p.lines.forEach((l, i) => { l.character = p.characters[i % roles].id; });
+    p.translations = Object.fromEntries(['ja', 'en', 'ko'].map((c) => [c, Object.fromEntries(p.lines.map((l) => [l.id, { text: `t ${l.text}`, src: l.text }]))])); await fs.writeFile(projectFile('big'), JSON.stringify(p));
+    await page.goto('about:blank'); await open('big'); await tab('翻譯'); await cell('b5').click();
+    const took = await page.evaluate(async () => { const el = document.activeElement, all = []; for (let i = 0; i < 30; i++) { const t = performance.now(); el.setRangeText('字', el.value.length, el.value.length, 'end'); el.dispatchEvent(new InputEvent('input', { bubbles: true })); await Promise.resolve(); await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); document.body.offsetHeight; all.push(performance.now() - t); } return all.sort((a, b) => a - b)[15]; });
+    console.log(`300 句 ${roles} 個角色：每個字 ${took.toFixed(1)} 毫秒`); assert.ok(took < 50, `${roles}：${took}`);
+  }
+});
+
 /* ---------- 匯入匯出 ---------- */
 test('SRT 匯出再匯入、從字幕建立、取代文字', async () => {
   await open('rich'); const srt = await downloaded(() => page.getByRole('button', { name: '匯出 SRT' }).click());
@@ -863,7 +934,7 @@ test('CSV 匯出（兩種）、匯入翻譯、編碼錯誤', async () => {
   const all = await csv('每句一列'), grouped = await csv('合唱一列');
   assert.equal(all.name, '測試專案.lines.csv'); assert.equal(all.text.trim().split('\r\n').length, 12); assert.equal(grouped.name, '測試專案.歌詞對照.csv'); assert.equal(grouped.text.trim().split('\r\n').length, 10);
   await chooseFile('匯入 CSV', { name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from('id,zh-TW,ja\r\nl1,改過的,待って\r\nl9,,歌おう\r\nzz,a,b\r\n') });
-  await toast('台詞改了 1 句，ja 翻譯 4 句，略過 1 列對不上的'); await row('l1').locator('.who').click(); assert.match(await insp(page).textContent(), /翻譯（ja）待って/);
+  await toast('台詞改了 1 句，ja 翻譯 4 句，略過 1 列對不上的'); await row('l1').locator('.who').click(); assert.equal(await insp(page).getByLabel('日文翻譯').inputValue(), '待って');
   await save(); assert.deepEqual((await disk()).translations.ja.l11, { text: '歌おう', src: '一起唱！' });
   await chooseFile('匯入 CSV', { name: 'b.csv', mimeType: 'text/csv', buffer: Buffer.from([0x69, 0x64, 0xff, 0xfe]) }); await page.getByText('檔案不是 UTF-8 編碼').waitFor(); await dlg('關閉').click();
   await chooseFile('匯入 CSV', { name: 'c.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n1,2') }); await page.getByText('找不到 id 欄').waitFor(); await dlg('關閉').click();
@@ -930,6 +1001,11 @@ test('自動存檔：剛好存檔時正在打字，復原仍是一步', async (t
   const input = row('l1').locator('input'); await input.focus(); await key('End');
   await until(async () => { await page.keyboard.type('一'); return (await disk()).lines[0].text; }, (s) => s.endsWith('一')); await page.keyboard.type('二'); // 一直打字，停太久會另起一步
   await key('Escape'); await key('Control+z'); assert.equal(await input.inputValue(), '等等我們！'); assert.equal(await row('l2').locator('input').inputValue(), '先改');
+});
+test('自動存檔：正在填翻譯時存檔，焦點和篩選不變', async (t) => {
+  if (!await gameOff()) return t.skip('遊戲正在執行');
+  await autosaves(); await open(); await autosave('1'); await tab('翻譯'); await addLang('ja'); await by('未翻').click(); await cell('l1').click(); await page.keyboard.type('待って'); await page.clock.fastForward(61000); await until(status, (s) => s.startsWith('已自動存檔'));
+  assert.equal(await focusedRow(), 'l1'); await page.keyboard.type('よ'); assert.equal(await cell('l1').inputValue(), '待ってよ'); assert.equal((await disk()).translations.ja.l1.text, '待って');
 });
 test('自動存檔：拖曳中、對話框開著時延後', async (t) => {
   if (!await gameOff()) return t.skip('遊戲正在執行');

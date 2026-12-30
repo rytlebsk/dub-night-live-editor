@@ -9,6 +9,7 @@ const MOUSE = [
   ['滾輪', '縮放時間軸；在左側角色名稱上是上下捲動'], ['Shift+滾輪', '左右捲動時間軸'], ['Ctrl+點選', '加選或取消一句'], ['Shift+點選', '選一整段'],
   ['拖面板之間的線', '調整大小，點兩下恢復預設；線在焦點時可以用方向鍵'], ['拖面板標題', '移到別的面板旁邊，放在中間是對調，拖到視窗邊緣會占滿那一側；按 Esc 取消'],
 ];
+const TRANSLATING = [['Enter', '到下一句'], ['Shift+Enter', '換行'], ['↑、↓', '到上一句或下一句；譯文有好幾行時，先在裡面移動'], ['Esc', '離開輸入框，回到一般快捷鍵']];
 
 // 正在錄製的位置：指令和它的第幾個按鍵（等於按鍵數量時是新增）
 const recording = ref<{ id: CommandId; at: number } | null>(null);
@@ -101,6 +102,8 @@ onBeforeUnmount(() => {
       <dd v-if="note?.id === id" class="clash" role="alert">{{ note.text }}</dd>
     </template>
   </dl>
+  <h3>填翻譯時</h3>
+  <dl class="mouse"><template v-for="[key, text] in TRANSLATING" :key="key"><dt>{{ key }}</dt><dd>{{ text }}</dd></template></dl>
   <h3>滑鼠</h3>
   <dl class="mouse"><template v-for="[key, text] in MOUSE" :key="key"><dt>{{ key }}</dt><dd>{{ text }}</dd></template></dl>
 </template>

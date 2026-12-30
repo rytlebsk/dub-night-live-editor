@@ -3,7 +3,7 @@ import * as core from '../core/core.js';
 import type { Character, Line, Project } from '../core/core.js';
 import { isPlaying, seek } from './playback';
 
-export type Tab = 'lines' | 'cast' | 'info' | 'check';
+export type Tab = 'lines' | 'translations' | 'cast' | 'info' | 'check';
 
 // 目前開著的專案與選取。只有一個專案，所以直接用模組層級的狀態，不需要 Pinia。
 export const state = reactive({
@@ -105,22 +105,26 @@ export function select(ids: string[], options: { seek?: boolean } = {}) {
   void nextTick(() => document.querySelector(`.row[data-id="${CSS.escape(first)}"]`)?.scrollIntoView({ block: 'nearest' }));
 }
 
-// 選取一句並跳到它的開頭，播放中也跳
-export function jumpTo(id: string) {
-  select([id]);
-  seek(project.value.lines.find((l) => l.id === id)!.start_ms);
+// 選取一句（或合唱的一組）並跳到它的開頭，播放中也跳
+export function jumpTo(id: string | string[]) {
+  const ids = [id].flat();
+  select(ids);
+  seek(project.value.lines.find((l) => l.id === ids[0])!.start_ms);
 }
 
 // 點台詞只選取，不動播放點；Alt+點才跳過去
-export function clickLine(id: string, e: MouseEvent) {
+export function clickLine(id: string | string[], e: MouseEvent) {
+  const ids = [id].flat();
   if (e.shiftKey && state.anchor) {
     const keep = state.anchor, order = sorted.value.map((l) => l.id);
-    const a = order.indexOf(keep), b = order.indexOf(id);
-    select(order.slice(Math.min(a, b), Math.max(a, b) + 1));
+    const at = [keep, ...ids].map((x) => order.indexOf(x));
+    select(order.slice(Math.min(...at), Math.max(...at) + 1));
     state.anchor = keep;
-  } else if (e.ctrlKey || e.metaKey) select(selection.value.has(id) ? state.sel.filter((x) => x !== id) : [...state.sel, id]);
-  else if (e.altKey) jumpTo(id);
-  else select([id]);
+  } else if (e.ctrlKey || e.metaKey) {
+    const others = state.sel.filter((x) => !ids.includes(x));
+    select(ids.every((x) => selection.value.has(x)) ? others : [...others, ...ids]);
+  } else if (e.altKey) jumpTo(ids);
+  else select(ids);
 }
 
 export const view = ref<'none' | 'shelf' | 'editor'>('none');

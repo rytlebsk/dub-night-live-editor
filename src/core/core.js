@@ -504,8 +504,10 @@ export function textToTranslation(p, code) {
 // 合唱的同一句算一組，依時間排序
 export function lineGroups(p) {
   const groups = [];
+  let near = 0; // 開始時間差太多的組不用再比
   for (const l of sortLines(p.lines)) {
-    const g = groups.find((x) => sameLine(x[0], l));
+    while (near < groups.length && l.start_ms - groups[near][0].start_ms >= 50) near++;
+    const g = groups.slice(near).find((x) => sameLine(x[0], l));
     if (g) g.push(l); else groups.push([l]);
   }
   return groups;
