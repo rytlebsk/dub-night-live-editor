@@ -1,4 +1,4 @@
-// 語言的畫面測試：npm run test:languages。英文換成假語言（見 pseudo.mjs），走過所有畫面，找沒放進語言檔的文字和超出範圍的文字；
+// 語言的畫面測試：npm run test:languages。設了 DNL_LANGUAGE 時用那種語言正式的譯文走過所有畫面；沒有設的時候，英文換成假語言（見 pseudo.mjs），走過所有畫面，找沒放進語言檔的文字和超出範圍的文字；
 // 再檢查切換語言時不影響正在做的事。專案內容全部換成英文，畫面上的中文就一定是介面漏掉的。
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -8,14 +8,17 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), SHOTS = path.join(ROOT, '.test/languages-shots');
-process.env.DNL_UI = path.join(ROOT, '.test/languages-ui'); process.env.DNL_PART = '9/10';
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), SHOTS = path.join(ROOT, '.test/languages-shots', process.env.DNL_LANGUAGE ?? 'pseudo');
+const REAL = process.env.DNL_LANGUAGE, json = async (code) => JSON.parse(await fs.readFile(path.join(ROOT, `src/i18n/${code}.json`), 'utf8'));
+process.env.DNL_UI = path.join(ROOT, REAL ? 'dist-ui' : '.test/languages-ui'); process.env.DNL_PART ??= '9/10';
 const { IDS, PORT, projectFile, startBackend } = await import('../dev/backend.mjs');
 const URL_ = `http://127.0.0.1:${PORT}/`;
 let browser, backend;
 before(async () => {
-  const built = spawnSync(process.execPath, [path.join(ROOT, 'node_modules/vite/bin/vite.js'), 'build', '--config', path.join(ROOT, 'test/pseudo.vite.mjs')], { cwd: ROOT, encoding: 'utf8' });
-  assert.equal(built.status, 0, built.stdout + built.stderr);
+  if (!REAL) {
+    const built = spawnSync(process.execPath, [path.join(ROOT, 'node_modules/vite/bin/vite.js'), 'build', '--config', path.join(ROOT, 'test/pseudo.vite.mjs')], { cwd: ROOT, encoding: 'utf8' });
+    assert.equal(built.status, 0, built.stdout + built.stderr);
+  }
   await fs.rm(SHOTS, { recursive: true, force: true }); await fs.mkdir(SHOTS, { recursive: true });
   backend = await startBackend();
   let n = 0; const english = (v) => (typeof v === 'string' ? (/[^\x00-\x7f]/.test(v) ? `Text ${++n}` : v) : Array.isArray(v) ? v.map(english) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, english(x)])) : v);
@@ -26,18 +29,26 @@ after(async () => { await browser?.close(); backend?.removeAllListeners('exit');
 
 async function start(locale, width = 1500, height = 900) {
   const page = await (await browser.newContext({ viewport: { width, height }, locale, acceptDownloads: true })).newPage();
+  if (REAL) await page.addInitScript((words) => { window.__words = words; }, await json(REAL));
   page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
   return page;
 }
 const open = async (page, key = 'rich') => { await page.goto('about:blank'); await page.goto(`${URL_}#${IDS[key]}`); await page.locator('.blk').first().waitFor(); };
 
+// 不該出現的字：假語言是所有中文；正式的語言是只有繁體中文語言檔才用到的字
+const HAN = '[\\u3400-\\u9fff\\uff08\\uff09\\uff0c\\u3002\\u3001\\uff1a]';
+async function foreignTo(code) {
+  const own = new Set(Object.values(await json(code)).join(''));
+  return `[${[...new Set(Object.values(await json('zh-TW')).join('').match(new RegExp(HAN, 'g')))].filter((c) => !own.has(c)).join('')}]`;
+}
+
 // 在頁面裡執行：回傳有中文的文字，以及被裁掉、超出容器或蓋到別的按鈕的文字
-function inspect() {
-  const han = /[\u3400-\u9fff\uff08\uff09\uff0c\u3002\u3001\uff1a]/, left = new Set(), cut = new Set();
+function inspect(foreign) {
+  const han = new RegExp(foreign), left = new Set(), cut = new Set();
   const visible = (el) => el.checkVisibility({ visibilityProperty: true }) && el.getClientRects().length;
   const name = (el) => `<${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${typeof el.className === 'string' && el.className ? `.${el.className.replaceAll(' ', '.')}` : ''}> ${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 50)}`;
   for (const el of document.querySelectorAll('body *')) {
-    if (!visible(el)) continue;
+    if (!visible(el) || el.matches('option[lang]')) continue; // 語言選單用那種語言自己的寫法
     for (const a of ['title', 'aria-label', 'placeholder', 'alt']) if (han.test(el.getAttribute(a) ?? '')) left.add(`${a}: ${el.getAttribute(a)}`);
     const texts = [...el.childNodes].filter((n) => n.nodeType === 3 && n.data.trim());
     if (texts.some((n) => han.test(n.data))) left.add(name(el));
@@ -53,6 +64,13 @@ function inspect() {
     }
     if (el.matches('.face') && r.height > el.clientHeight + 1) cut.add(`太高：${name(el)}`);
     if (r.right > innerWidth + 1) cut.add(`超出視窗：${name(el)}`);
+  }
+  // 下拉選單被切掉的文字量不到，改成用同樣的字型量選到的那一項
+  for (const el of document.querySelectorAll('select')) {
+    if (!visible(el) || !el.selectedOptions[0]) continue;
+    const s = getComputedStyle(el), pen = (inspect.pen ??= document.createElement('canvas').getContext('2d')); pen.font = s.font;
+    const text = el.selectedOptions[0].text, room = el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), need = pen.measureText(text).width;
+    if (need > room + 1) cut.add(`選單放不下 ${Math.round(need - room)}px：${name(el).split('>')[0]}> ${text}`);
   }
   // 按鈕和欄位互相蓋到
   const area = (el) => { if (!/^H\d$/.test(el.tagName)) return el.getBoundingClientRect(); const text = document.createRange(); text.selectNodeContents(el); return text.getBoundingClientRect(); }; // 標題只算文字，不算整列
@@ -98,20 +116,32 @@ async function tour(page, look) {
 }
 
 for (const [width, height] of [[1500, 900], [1000, 700], [640, 480]]) {
-  for (const locale of ['zh-TW', 'en-US']) test(`${locale === 'en-US' ? '假語言' : '繁體中文'} ${width}×${height}：沒有漏掉的文字，也不超出範圍`, async () => {
-    const page = await start(locale, width, height), found = [];
+  for (const locale of REAL ? [REAL] : ['zh-TW', 'en-US']) test(`${REAL ?? (locale === 'en-US' ? '假語言' : '繁體中文')} ${width}×${height}：沒有漏掉的文字，也不超出範圍`, async () => {
+    const page = await start(locale, width, height), found = [], foreign = REAL ? await foreignTo(REAL) : HAN;
     await tour(page, async (name) => {
-      await page.waitForTimeout(80); if (locale === 'en-US') await page.screenshot({ path: path.join(SHOTS, `${width}-${name}.png`) });
-      const { left, cut } = await page.evaluate(inspect);
-      if (locale === 'en-US') found.push(...left.map((x) => `${name}｜沒放進語言檔：${x}`));
+      await page.waitForTimeout(80); if (locale !== 'zh-TW') await page.screenshot({ path: path.join(SHOTS, `${width}-${name}.png`) });
+      const { left, cut } = await page.evaluate(inspect, foreign);
+      if (locale !== 'zh-TW') found.push(...left.map((x) => `${name}｜沒放進語言檔：${x}`));
       found.push(...cut.map((x) => `${name}｜${x}`));
     });
-    assert.equal(await page.evaluate(() => document.documentElement.lang), locale === 'en-US' ? 'en' : 'zh-TW');
+    assert.equal(await page.evaluate(() => document.documentElement.lang), locale === 'en-US' ? 'en' : locale);
     await page.context().close(); assert.deepEqual([...new Set(found)], []); assert.deepEqual(page.errors, []);
   });
 }
 
-test('切換語言馬上生效，不影響還沒存的修改、選取、播放、設定和開著的對話框', async () => {
+// 真的用哪個字型，要問瀏覽器；樣式裡寫的不一定找得到
+if (REAL) test(`${REAL}：文字用這種語言的字型`, async () => {
+  const page = await start(REAL); await open(page); const cdp = await page.context().newCDPSession(page); await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
+  const { root } = await cdp.send('DOM.getDocument'), used = new Set();
+  for (const sel of ['#save', '#back', '#tabs [role=tab]', '#pane button', '#timeline button, .tl-bar button']) {
+    const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: sel });
+    for (const nodeId of nodeIds) for (const f of (await cdp.send('CSS.getPlatformFontsForNode', { nodeId })).fonts) used.add(f.familyName);
+  }
+  const want = { en: 'Segoe UI', ja: 'Yu Gothic UI', ko: 'Malgun Gothic', 'zh-CN': 'Microsoft YaHei UI' }[REAL]; assert.ok(used.has(want) && used.size <= 2, `${want}：${[...used]}`); assert.ok(!used.has('Noto Sans TC'));
+  await page.context().close();
+});
+
+if (!REAL) test('切換語言馬上生效，不影響還沒存的修改、選取、播放、設定和開著的對話框', async () => {
   const page = await start('zh-TW'); await open(page, 'demo');
   const use = (code) => page.evaluate((c) => { window.__settings.language = c; }, code), text = (sel) => page.locator(sel).first().textContent();
   await page.locator('.row input').nth(1).fill('unsaved change'); await page.locator('.row .num').nth(0).click(); await page.locator('.row .num').nth(1).click({ modifiers: ['Control'] });
@@ -129,7 +159,7 @@ test('切換語言馬上生效，不影響還沒存的修改、選取、播放�
   // 對話框裡已經顯示的說明也要跟著變
   await page.locator('#play').click(); await page.locator('#settings').click(); await page.locator('#dialog .tools button').first().click(); await page.waitForFunction(() => document.querySelector('#dialog [role=status]').textContent.includes('沒有自動更新'));
   await use('en'); await page.waitForFunction(() => document.querySelector('#dialog [role=status]').textContent.startsWith('[')); assert.match(await text('#dialog h2'), /^\[/);
-  assert.deepEqual((await page.evaluate(inspect)).left, []);
+  assert.deepEqual((await page.evaluate(inspect, HAN)).left, []);
   // 重新開啟後記得選擇；改回空的就跟著 Windows
   await page.evaluate(() => { window.__dnlDirty = null; }); const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('dnl-settings')).language); assert.equal(saved, 'en');
   // 用設定裡的選單切換，焦點留在選單上
@@ -144,7 +174,7 @@ test('切換語言馬上生效，不影響還沒存的修改、選取、播放�
   await page.context().close();
 });
 
-test('更新說明跟著介面語言：沒有這種語言用英文，再沒有就用 notes，一律純文字', async () => {
+if (!REAL) test('更新說明跟著介面語言：沒有這種語言用英文，再沒有就用 notes，一律純文字', async () => {
   const page = await start('ja-JP'), found = { version: '9.9.9', notes: 'plain notes', notesByLanguage: { en: 'English <b id="evil">x</b>', ja: '日本語の説明' } };
   await page.route('**/api/update/**', (r) => r.fulfill({ json: { supported: true, found } }));
   const shown = async () => { await page.goto('about:blank'); await page.goto(URL_); await page.locator('#dialog .notes').waitFor(); return page.locator('#dialog .notes').textContent(); };

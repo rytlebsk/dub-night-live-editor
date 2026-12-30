@@ -97,7 +97,7 @@ test('切換語言：缺少的用英文、再來是繁體中文；數量的寫�
   setLanguage('zh-TW'); assert.equal(t('common.save'), '存檔');
   addLanguage('en', { 'language.name': 'English', 'common.save': 'Save', 'common.close': 'Close', 'common.listSeparator': ', ', 'cast.lineCount_one': '{count} line', 'cast.lineCount_other': '{count} lines' });
   addLanguage('ru', { 'language.name': 'Русский', 'common.save': 'Сохранить', 'cast.lineCount_one': '{count} реплика', 'cast.lineCount_few': '{count} реплики', 'cast.lineCount_many': '{count} реплик', 'cast.lineCount_other': '{count} реплики' });
-  assert.deepEqual(choices.value.map((c) => c.name), ['繁體中文', 'English', 'Русский']);
+  assert.deepEqual(choices.value.map((c) => c.name), ['繁體中文', 'English', '日本語', '한국어', '简体中文', 'Русский']);
   const lines = (count) => t('cast.lineCount', { count });
   setLanguage('ru'); assert.deepEqual([language.value, t('common.save'), t('common.close'), t('common.cancel')], ['ru', 'Сохранить', 'Close', '取消']);
   assert.deepEqual([1, 3, 5, 11, 21, 22, 112].map(lines), ['1 реплика', '3 реплики', '5 реплик', '11 реплик', '21 реплика', '22 реплики', '112 реплик']);

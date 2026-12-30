@@ -12,6 +12,8 @@
 :root:lang(zh-CN) { --font: "Microsoft YaHei UI", system-ui, sans-serif; }
 :root:lang(ja) { --font: "Yu Gothic UI", "Meiryo UI", system-ui, sans-serif; }
 :root:lang(ko) { --font: "Malgun Gothic", system-ui, sans-serif; }
+:root:not(:lang(zh-TW)) { --mono: "Cascadia Mono", Consolas, var(--font), monospace; }
+:root:lang(ko) body { word-break: keep-all; overflow-wrap: anywhere; } /* 韓文在空格換行 */
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); color: var(--text); }
@@ -117,7 +119,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; cursor: point
 .translation .flags { grid-column: 3 / -1; justify-content: flex-end; }
 .flags { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 12px; color: var(--warn); }
 .flags button { font-size: 12px; padding: 1px 8px; color: var(--text); }
-.tools select { font-size: 13px; padding: 3px 6px; max-width: 100%; } .tools select.add { width: 8em; }
+.tools select { font-size: 13px; padding: 3px 6px; max-width: 100%; } .tools select.add { width: 8em; } :root:not(:lang(zh), :lang(ja), :lang(ko)) .tools select.add { width: 13em; }
 .note { font-size: 13px; margin: 8px 0; }
 .empty { color: var(--dim); padding: 20px 8px; display: grid; gap: 10px; justify-items: start; }
 
@@ -128,8 +130,8 @@ label.check { display: inline-flex; align-items: center; gap: 6px; cursor: point
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chips button { font-size: 13px; padding: 2px 10px; border-radius: 99px; }
 .cast { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.face { width: 56px; height: 56px; border-radius: 8px; border: 2px solid var(--c); object-fit: cover; background: var(--bg); display: grid; place-items: center; font-size: 12px; color: var(--dim); overflow: hidden; }
-:root:not(:lang(zh), :lang(ja), :lang(ko)) .face { font-size: 10px; line-height: 1.2; text-align: center; hyphens: auto; overflow-wrap: anywhere; }
+.face { width: 56px; height: 56px; border-radius: 8px; border: 2px solid var(--c); object-fit: cover; background: var(--bg); display: grid; place-items: center; font-size: 12px; color: var(--dim); overflow: hidden; text-align: center; }
+:root:not(:lang(zh), :lang(ja), :lang(ko)) .face { font-size: 10px; line-height: 1.2; hyphens: auto; overflow-wrap: anywhere; }
 .cast .r { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .cast .r + .r { margin-top: 6px; }
 .cast .r input[type=text] { flex: 1 1 120px; }

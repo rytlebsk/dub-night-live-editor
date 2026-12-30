@@ -204,6 +204,15 @@ try:
     ok('未存（頭像）時按關閉會問', box and '有還沒存的修改' in box[1], box and box[1])
     win.press(box[0], 7); time.sleep(1)
     ok('按「否」就不關', app.wait(0) is None and page.js('1+1') == 2)
+    # Windows 的對話框跟著介面語言
+    def speak(code):
+        page.click("document.getElementById('settings')"); page.until("document.getElementById('language')", 5); choose('language', code)
+        page.click("document.querySelector('#dialog .end button')"); page.until("!document.getElementById('dialog').open", 5)
+    asked = {}
+    for code in ('en', 'ja', 'ko', 'zh-CN'):
+        speak(code); page.click("document.querySelector('#window-buttons .close')"); box = app.box(); asked[code] = box and box[1]
+        if box: win.press(box[0], 7); time.sleep(0.5)
+    speak(''); ok('關閉前的對話框跟著介面語言', all(w in (asked[c] or '') for c, w in (('en', 'You have unsaved changes'), ('ja', '未保存の変更'), ('ko', '저장하지 않은'), ('zh-CN', '有修改还没保存'))), asked)
     page.key('s', 'KeyS', 83, ctrl=True)
     if page.until("document.getElementById('dialog').open", 3): page.click(btn('仍要存檔'))
     page.until(state + "==='已存檔'")

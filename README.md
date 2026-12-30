@@ -1,141 +1,143 @@
-# Dub Night Live 編輯器
+# Dub Night Live Editor
 
-給 Steam 遊戲 [Dub Night Live](https://store.steampowered.com/app/5099290/) 用的專案編輯器。它直接讀寫遊戲存在電腦上的專案，讓你在時間軸上配置角色和台詞，不必在遊戲裡一句一句調。
+English | [繁體中文](README.zh-TW.md)
 
-介紹網頁：<https://dnl.rytlebsk.dev>
+A project editor for the Steam game [Dub Night Live](https://store.steampowered.com/app/5099290/). It reads and writes the projects the game keeps on your computer, so you can arrange characters and lines on a timeline instead of adjusting them one by one in the game.
 
-這是玩家自製的非官方工具，與遊戲開發者無關。
+Website: <https://dnl.rytlebsk.dev>
 
-遇到問題或有建議，請[到這裡回報](../../issues/new/choose)。
+This is an unofficial tool made by a player. It is not affiliated with the game's developers.
 
-*An unofficial Windows editor for Dub Night Live projects. The interface is in Traditional Chinese.*
+If you run into a problem or have a suggestion, [let us know here](../../issues/new/choose).
 
-## 下載
+The interface is available in English, Japanese, Korean, Simplified Chinese and Traditional Chinese.
 
-1. 到 [Releases](../../releases/latest) 下載最新的 `dub-night-live-editor-…-win-x64.zip`。
-2. 解壓縮整個資料夾。
-3. 雙擊 `Dub Night Live 編輯器.exe`。
+## Download
 
-需要 Windows 10 或 11（64 位元）。不用安裝其他東西，視窗使用系統的 WebView2，Windows 11 內建，Windows 10 通常也有。
+1. Go to [Releases](../../releases/latest) and download the latest `dub-night-live-editor-…-win-x64.zip`.
+2. Extract the whole folder.
+3. Double-click `Dub Night Live Editor.exe`.
 
-從舊版更新時，把新的 exe 放進原本的資料夾，之前的備份就會繼續沿用。
+You need Windows 10 or 11 (64-bit). There's nothing else to install. The window uses the system's WebView2, which is included in Windows 11 and usually in Windows 10 too.
 
-程式沒有數位簽章，第一次開啟時 Windows 可能會跳出安全警告。不放心的話，可以照下面的方式自己從原始碼執行。
+When updating from an older version, put the new exe in your existing folder to keep using your earlier backups.
 
-## 使用步驟
+The program isn't digitally signed, so Windows may show a security warning the first time you open it. If that worries you, you can run the editor from source as described below.
 
-1. 在遊戲的製作頁面（MAKE）新增專案，拖進影片並裁切。編輯器不能建立新專案。
-2. 在「分離音訊」按「自動分離」，等人聲和伴奏分開，然後離開這個專案。
-3. 打開編輯器，選剛才的專案，排好角色和台詞後存檔。
-4. 回遊戲重新打開專案，試玩、匯出、發布。
+## How to use it
 
-不用綁定資料夾，編輯器會自動讀 `%APPDATA%\dub-night-live\editor-projects`。如果你在遊戲設定裡把片段資料夾搬到別處，目前要先改回預設。
+1. In the game's MAKE screen, create a project, drag in a video and trim it. The editor can't create new projects.
+2. Under SPLIT THE AUDIO, press AUTO SPLIT. Wait until the vocals and backing are separated, then leave the project.
+3. Open the editor and choose that project. Arrange the characters and lines, then save.
+4. Go back to the game and open the project again to test, export and publish it.
 
-## 功能
+You don't need to choose a folder. The editor reads `%APPDATA%\dub-night-live\editor-projects` automatically. If you moved your library folder in the game's settings, you currently need to change it back to the default first.
 
-- 多角色時間軸：拖曳、滾輪縮放、切開、合併、吸附，對照人聲波形
-- 選取多句一起移動、改長度、換角色
-- 用 0.75× 或 0.5× 慢慢聽，聲調不變
-- 自動存檔，可以在「設定」選間隔或關閉
-- 快捷鍵都可以自己改
-- 面板可以調整大小、移動、隱藏，下次開啟會沿用
-- 合唱：一鍵把同一句複製給下一個角色或多個角色，也能整組在角色間移動
-- 匯入、匯出 SRT 字幕
-- 翻譯：在「翻譯」頁對照原文填 32 種語言，合唱填一次就套用到整組，並標出未翻、過長和原文改過的句子
-- 匯入、匯出和遊戲相同格式的翻譯 CSV
-- 編輯角色、頭像、標籤和專案資訊
-- 檢查重疊、過長、空白等發布前的問題
+## Features
 
-## 快捷鍵
+- Multi-character timeline: drag, zoom with the wheel, split, merge and snap, with the vocal waveform for reference
+- Select several lines to move them, change their length or change their character together
+- Listen at 0.75× or 0.5× speed without changing the pitch
+- Autosave, with the interval in “Settings”, where you can also turn it off
+- Shortcuts you can change
+- Panels you can resize, move and hide. The layout is kept for next time
+- Chorus: copy a line to the next character or to several characters at once, or move a whole group between characters
+- Import and export SRT subtitles
+- Translation: fill in 32 languages next to the original in the “Translations” tab. Fill in a chorus line once and it applies to the whole group. Lines that are missing, too long or have a changed original are marked
+- Import and export translation CSV files in the same format as the game
+- Edit characters, portraits, tags and project info
+- Check for overlapping, overlong or empty lines and other problems before publishing
 
-| 按鍵 | 作用 |
+## Shortcuts
+
+| Key | Action |
 |---|---|
-| 空白鍵 | 播放或暫停 |
-| `N` | 新增台詞，新增後要不要直接輸入文字可以在「設定」選 |
-| `S` | 在播放點切開 |
-| `M` | 合併選取的台詞，每個角色各合成一句 |
-| `[` `]` | 把開頭或結尾對齊播放點 |
-| `,` `.` | 結尾提早或延後 10 毫秒，加 `Shift` 調整開頭 |
-| `Ctrl+D` | 把同一句複製給下一個角色 |
-| `Ctrl+↑` `Ctrl+↓` | 把台詞移到上一個或下一個角色 |
-| `Ctrl+S` | 存檔 |
-| `Ctrl+,` | 開啟設定 |
-| 點波形 | 移動播放點 |
-| `Alt`+點台詞 | 選取並跳到台詞開頭；直接點只會選取 |
-| 滾輪 | 縮放時間軸，加 `Shift` 左右捲動，在角色名稱上是上下捲動 |
-| 拖面板標題或面板之間的線 | 移動面板或調整大小，在「版面」恢復預設 |
+| Space | Play or pause |
+| `N` | Add a line. You can choose in “Settings” whether to start typing right away |
+| `S` | Split at the playhead |
+| `M` | Merge selected lines into one per character |
+| `[` `]` | Set the start or end to the playhead |
+| `,` `.` | Move the end 10 ms earlier or later. Add `Shift` to adjust the start |
+| `Ctrl+D` | Copy the line to the next character |
+| `Ctrl+↑` `Ctrl+↓` | Move lines to the previous or next character |
+| `Ctrl+S` | Save |
+| `Ctrl+,` | Open Settings |
+| Click the waveform | Move the playhead |
+| `Alt`+click a line | Select it and jump to its start. A plain click only selects it |
+| Wheel | Zoom the timeline. Add `Shift` to scroll left and right. Over the character names, scroll up and down |
+| Drag a panel's title or the line between panels | Move or resize panels. Use “Layout” to go back to the default |
 
-這些是預設值。完整清單在右上角的「設定」→「快捷鍵」，也在那裡修改。
+These are the defaults. The full list is under “Settings” → “Shortcuts” at the top right, where you can also change them.
 
-## 翻譯
+## Translation
 
-在「清單」面板的「翻譯」頁新增語言，就能一句一句對照著填。按 `Enter` 到下一句，按 `Shift+Enter` 換行。只選一句時，也可以在檢視欄修改。
+Add a language in the “Translations” tab of the “List” panel, then fill in each line next to the original. Press `Enter` to go to the next line, or `Shift+Enter` to insert a line break. When only one line is selected, you can also edit its translation in Properties.
 
-- 遊戲只會提供**全部翻完**的語言。只要少一句，整個語言都不會隨片段發布。
-- 原文改過後，那一句會標示「原文已變更」。譯文還適用的話，按「保留目前翻譯」。
-- 「過長」和遊戲的標準相同，只是提醒，不會擋住發布。
+- The game only offers languages that are **completely translated**. If even one line is missing, that language isn't published with the clip.
+- If the original changes later, the line is marked “Source changed”. If the translation still fits, press “Keep translation”.
+- “Too long” uses the same limit as the game. It's only a warning and doesn't block publishing.
 
-## 你的專案安全嗎
+## Are my projects safe?
 
-- 每次手動存檔前，舊版本會先備份到 exe 旁邊的 `backups`，每個專案最多留 100 份，可以在編輯器裡還原。
-- 自動存檔預設每 3 分鐘一次。連續自動存檔時約 10 分鐘才備份一份，舊備份不會很快被擠掉；你手動存的和遊戲改過的版本，被覆蓋前一定會先備份。
-- 遊戲開著時，自動存檔會暫停，手動存檔會先警告，避免兩邊互相覆蓋。
-- 只在自己的電腦上執行，不會上傳任何資料。唯一的連線是到 GitHub 檢查和下載新版，可以在設定裡關掉自動檢查。
-- 為了方便找出問題，會在電腦上留一份紀錄，最多約 5 MB。裡面沒有台詞、翻譯、專案和角色名稱，也不會自動上傳，可以隨時清除。
+- Before each manual save, the previous version is backed up to `backups` next to the exe. Up to 100 backups are kept per project, and you can restore them in the editor.
+- Autosave runs every 3 minutes by default. During continuous autosaving, a backup is made only about every 10 minutes, so older backups aren't pushed out quickly. Versions you saved yourself and versions changed by the game are always backed up before they're overwritten.
+- While the game is running, autosave pauses and saving manually shows a warning first, so the two don't overwrite each other.
+- The editor runs only on your computer and doesn't upload any data. It only connects to GitHub, to check for and download new versions. You can turn off automatic checks in Settings.
+- To make problems easier to find, the editor keeps a log on your computer, up to about 5 MB. It doesn't contain lines, translations, or project or character names. It's never uploaded automatically, and you can clear it at any time.
 
-遊戲改版後專案格式可能會變。更新遊戲後，建議先用不重要的專案試一次。
+The project format may change when the game is updated. After a game update, first try the editor on a project you don't mind losing.
 
-## 更新
+## Updates
 
-有新版時，編輯器會在專案清單問你要不要更新。按「更新並重開」才會下載，專案、備份和設定都不會變。
+When a new version is available, the editor asks in the project list whether you want to update. Nothing is downloaded until you press “Update and restart”. Your projects, backups and settings stay the same.
 
-- 每天最多自動檢查一次，可以在「設定」→「一般」關掉，或按「現在檢查更新」。只會查詢版本，不會送出你的資料。
-- 下載的檔案要通過簽章驗證才會使用。新版如果開不起來，會自動換回原本的版本。
-- 更新後第一次開啟時，旁邊會多一個「（舊版 …）」的 exe，再下次開啟就會自動刪掉。
-- 1.3.0 以前的版本沒有這個功能，要自己下載新版，蓋掉舊的 exe。
+- The editor checks automatically at most once a day. Under “Settings” → “General”, you can turn this off or press “Check for updates”. It only looks up the version and doesn't send your data.
+- A downloaded file is used only after its signature is verified. If the new version won't open, the editor goes back to the previous one.
+- The first time you open the editor after an update, there will be an extra exe with “(old …)” in its name. It's deleted automatically the next time you open the editor.
+- Versions 1.3.0 and earlier don't have this feature. Download the new version yourself and put the new exe in your existing folder.
 
-## 回報問題
+## Report a problem
 
-在編輯器的「設定」→「問題回報」按「回報問題」，會打開 GitHub 並填好版本和系統資訊。也可以直接[在這裡回報](../../issues/new/choose)。
+In the editor, go to “Settings” → “Report a problem” and press “Report a problem”. This opens GitHub with the version and system info filled in. You can also [report it here](../../issues/new/choose).
 
-附上紀錄會比較容易找到原因：按「匯出紀錄」，自己看過後再拖進回報頁。
+Attaching a log makes the cause easier to find. Press “Export log”, look through the file yourself, then drag it onto the report page.
 
-## 計畫
+## Plans
 
-還沒做，先記在這裡：
+Not done yet, just noted here:
 
-- 發音編輯介面。目前要在遊戲的 WRITE PRONUNCIATION 裡寫。
-- 自動找到搬到別處的片段資料夾，或讓人自己選。
+- An interface for editing pronunciation. For now, use WRITE PRONUNCIATION in the game.
+- Finding a library folder that was moved, or letting you choose it.
 
-## 從原始碼執行
+## Run from source
 
-單一應用，外殼是 [Tauri](https://tauri.app/)（Rust），畫面是 Vue 3。畫面和程式內部直接溝通，不開任何連接埠。
+It's a single application. The shell is [Tauri](https://tauri.app/) (Rust) and the interface is Vue 3. The interface talks directly to the rest of the program, without opening any ports.
 
-需要 [Node.js](https://nodejs.org/) 24 和 [Rust](https://rustup.rs/)（MSVC）。
+You need [Node.js](https://nodejs.org/) 24 and [Rust](https://rustup.rs/) (MSVC).
 
 ```
 npm install
-npm run build         # 產生 src-tauri/target/release 裡的 exe（只支援 Windows）
-npm run release       # 再壓成 dist 裡的 zip
-npm test              # 規則和後端的測試
-npm run test:ui       # 用 headless Edge 操作畫面，分成 4 份同時跑
-npm run test:app      # 實際操作 exe，需要 Python 的 websockets、psutil，以及 ffmpeg
-npm run test:update   # 用拋棄式的測試金鑰走一遍自動更新
-npm run test:live     # 發布後，用版本號 1.3.9 的 exe 真的從 GitHub 更新一次
+npm run build         # builds the exe in src-tauri/target/release (Windows only)
+npm run release       # also packs it into a zip in dist
+npm test              # tests for the rules and the backend
+npm run test:ui       # drives the interface in headless Edge, split into 4 parallel parts
+npm run test:app      # drives the real exe; needs Python with websockets and psutil, plus ffmpeg
+npm run test:update   # goes through an automatic update with a throwaway test key
+npm run test:live     # after a release, updates an exe with version 1.3.9 from GitHub for real
 ```
 
-`test:ui` 和 `test:app` 不要同時跑。後者會開一個假的遊戲程序，前者的自動存檔測試會因此被跳過。
+Don't run `test:ui` and `test:app` at the same time. The second one starts a fake game process, which makes the first one skip its autosave tests.
 
-只改畫面時，先執行 `npm run backend`，再執行 `npm run dev`，用瀏覽器開 <http://127.0.0.1:5321>。這裡用的是假專案，不會動到真的。
+If you're only changing the interface, run `npm run backend`, then `npm run dev`, and open <http://127.0.0.1:5321> in a browser. This uses fake projects and doesn't touch your real ones.
 
-| 位置 | 內容 |
+| Location | Contents |
 |---|---|
-| `src/` | 畫面。`src/core/core.js` 是台詞和專案的規則 |
-| `src-tauri/src/` | 外殼和讀寫專案的後端 |
-| `dev/server.js` | 只給開發和測試用的後端，行為和 Rust 版相同 |
+| `src/` | The interface. `src/core/core.js` holds the rules for lines and projects |
+| `src-tauri/src/` | The shell and the backend that reads and writes projects |
+| `dev/server.js` | A backend for development and testing only. It behaves the same as the Rust version |
 
-`src-tauri/src/rules.rs` 和 `core.js` 的 `overlay`、`structureErrors` 是同一套規則，要一起改。
+`src-tauri/src/rules.rs` and `overlay` and `structureErrors` in `core.js` are the same set of rules, so change them together.
 
-## 授權
+## License
 
 [MIT](LICENSE)

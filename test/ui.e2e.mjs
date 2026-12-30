@@ -1240,7 +1240,7 @@ test('自動存檔：其他錯誤顯示在狀態，下次時間到再試；存�
 });
 test('其他存檔錯誤會顯示原因', async () => {
   await page.route('**/api/projects/*', (r) => (r.request().method() === 'PUT' ? r.abort() : r.continue()));
-  await open(); await row('l1').locator('input').fill('改'); await page.locator('#save').click(); await page.getByText('連不上編輯器的伺服器').waitFor(); await dlg('關閉').click(); assert.equal(await page.locator('#save-state').textContent(), '有修改還沒存檔');
+  await open(); await row('l1').locator('input').fill('改'); await page.locator('#save').click(); await page.getByText('連不上編輯器，請確認它的視窗還開著').waitFor(); await dlg('關閉').click(); assert.equal(await page.locator('#save-state').textContent(), '有修改還沒存檔');
 });
 test('未存離開：清單前詢問、重新整理會攔、__dnlDirty', async () => {
   await open(); assert.equal(await page.evaluate(() => window.__dnlDirty()), false);

@@ -13,7 +13,7 @@
     "sign": "node dev/sign.mjs",
     "test": "npm run build:ui && node --test test/core.test.js test/server.test.js test/i18n.test.js && cargo test --manifest-path src-tauri/Cargo.toml -j 8",
     "test:ui": "npm run build:ui && node test/run-ui.mjs && npm run test:languages",
-    "test:languages": "node dev/i18n.mjs && node --test test/languages.e2e.mjs",
+    "test:languages": "node dev/i18n.mjs && node test/run-languages.mjs",
     "test:app": "python -X utf8 test/app.py",
     "test:update": "python -X utf8 test/update.py",
     "test:live": "python -X utf8 test/live.py"

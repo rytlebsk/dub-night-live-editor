@@ -18,8 +18,32 @@ const ZH_TW: Text = Text {
     frozen: "畫面沒有回應，還沒存的修改會消失。\n\n要關閉嗎？",
     cannot_start: "無法啟動。\n\n{reason}\n\n如果是第一次使用，請確認已安裝 Microsoft Edge WebView2 Runtime。",
 };
-/// 加一種語言就加一行，代碼和 src/i18n 的檔名相同
-static TEXTS: &[(&str, Text)] = &[("zh-TW", ZH_TW)];
+const EN: Text = Text {
+    app: "Dub Night Live Editor",
+    unsaved: "You have unsaved changes. They will be lost if you close.\n\nClose anyway?",
+    frozen: "The window isn't responding. Unsaved changes will be lost.\n\nClose anyway?",
+    cannot_start: "Can't start.\n\n{reason}\n\nIf this is your first time using the editor, make sure Microsoft Edge WebView2 Runtime is installed.",
+};
+const JA: Text = Text {
+    app: "Dub Night Live Editor",
+    unsaved: "未保存の変更があります。閉じると失われます。\n\n閉じますか？",
+    frozen: "画面が応答していません。未保存の変更は失われます。\n\n閉じますか？",
+    cannot_start: "起動できません。\n\n{reason}\n\n初めて使う場合は、Microsoft Edge WebView2 Runtime がインストールされているか確認してください。",
+};
+const KO: Text = Text {
+    app: "Dub Night Live Editor",
+    unsaved: "저장하지 않은 변경 내용이 있습니다. 닫으면 사라집니다.\n\n닫을까요?",
+    frozen: "화면이 응답하지 않습니다. 저장하지 않은 변경 내용은 사라집니다.\n\n닫을까요?",
+    cannot_start: "시작할 수 없습니다.\n\n{reason}\n\n처음 사용하는 경우 Microsoft Edge WebView2 Runtime이 설치되어 있는지 확인하세요.",
+};
+const ZH_CN: Text = Text {
+    app: "Dub Night Live Editor",
+    unsaved: "有修改还没保存，关闭后会消失。\n\n要关闭吗？",
+    frozen: "画面没有响应，还没保存的修改会消失。\n\n要关闭吗？",
+    cannot_start: "无法启动。\n\n{reason}\n\n如果是第一次使用，请确认已安装 Microsoft Edge WebView2 Runtime。",
+};
+/// 加一種語言就加一項，代碼和 src/i18n 的檔名相同
+static TEXTS: &[(&str, Text)] = &[("zh-TW", ZH_TW), ("en", EN), ("ja", JA), ("ko", KO), ("zh-CN", ZH_CN)];
 
 /// 這種語言的文字。沒有就用英文，英文也沒有就用繁體中文
 pub fn text(language: &str) -> &'static Text {
