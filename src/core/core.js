@@ -241,13 +241,17 @@ export function regroup(p, ids, change) {
   return result;
 }
 
-// 把時間和文字都和 src 完全相同的句子標成同一組，每個角色一句
+// 把時間和文字都和 src 完全相同的句子標成同一組，每個角色一句。
+// 同角色可能有重複的句子，所以從現有最大的一組開始補，沒選上的不留落單的記號。
 function tie(p, src) {
-  const unit = new Map([[src.character, src]]);
-  for (const l of p.lines) if (!unit.has(l.character) && l.start_ms === src.start_ms && l.end_ms === src.end_ms && l.text === src.text) unit.set(l.character, l);
-  if (unit.size < 2) return;
-  const mark = src.together || uid();
-  for (const l of unit.values()) l.together = mark;
+  const same = p.lines.filter((l) => l.start_ms === src.start_ms && l.end_ms === src.end_ms && l.text === src.text);
+  if (same.every((l) => l.character === src.character)) return;
+  regroup(p, same.map((l) => l.id), () => {
+    const base = chorusUnits(same).reduce((a, b) => (b.length > a.length ? b : a), [src]);
+    const unit = new Map(base.map((l) => [l.character, l])), mark = base[0].together || uid();
+    for (const l of same) if (!unit.has(l.character)) unit.set(l.character, l);
+    for (const l of unit.values()) l.together = mark;
+  });
 }
 
 // 複製出來的句子換成新的記號，和原本的那一組分開

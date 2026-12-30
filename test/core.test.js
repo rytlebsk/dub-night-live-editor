@@ -138,6 +138,17 @@ test('合唱記號：複製給角色和往下複製', () => {
   p = choir(2, ''); p.lines[1].start_ms = 20; core.copyToCharacters(p, ['a1'], ['b', 'c']); assert.deepEqual([units(p), p.lines[1].start_ms], [['ac'], 20]); // 時間差一點的不算同一組，也不會被改
   p = project([line('x', 0, 1000), line('y', 2000, 3000)]); core.copyToCharacters(p, ['x', 'y'], ['b']); assert.equal(new Set(p.lines.map((l) => l.together)).size, 2); // 兩句各自一組
 });
+test('合唱記號：同角色有重複的台詞時，複製給角色不會留下落單的記號', () => {
+  const lone = (p) => core.chorusUnits(p.lines).filter((u) => u.length === 1 && u[0].together).map((u) => u[0].id);
+  let p = project([line('x', 0, 1000, 'a', '唱'), line('y', 0, 1000, 'a', '唱'), line('z', 0, 1000, 'a', '唱')]); core.copyToCharacters(p, ['x', 'y', 'z'], ['a', 'b']); assert.deepEqual([units(p), lone(p), p.lines.length], [['ab'], [], 4]);
+  p = choir(3); p.lines.push(line('dup', 0, 1000, 'a', '一起來唱')); core.copyToCharacters(p, ['dup'], ['d']); assert.deepEqual([units(p), lone(p)], [['abcd'], []]); // 只選重複的那句，也加入原本的一組
+  p = choir(4); p.lines[2].together = p.lines[3].together = 'U'; p.lines[2].character = 'a'; core.copyToCharacters(p, ['c1'], ['b']); assert.deepEqual(lone(p), []); // 兩組併成一組後，剩下的不留記號
+  let seed = 3; const rnd = (n) => (seed = seed * 16807 % 2147483647) % n;
+  for (let n = 0; n < 500; n++) {
+    p = choir(1, ''); p.lines = Array.from({ length: 2 + rnd(6) }, (_, i) => line(`l${i}`, 0, 1000, 'abcd'[rnd(4)], '唱'));
+    for (let k = 0; k < 4; k++) { core.copyToCharacters(p, p.lines.filter(() => rnd(2)).map((l) => l.id), 'abcd'.split('').filter(() => rnd(2))); assert.deepEqual(lone(p), [], `${n}`); }
+  }
+});
 test('合唱記號：切開整組後前後各一組，只切一句時拆開', () => {
   let p = choir(); const made = core.splitLines(p, ['a1', 'b1', 'c1'], 500);
   assert.deepEqual([units(p), made.length, new Set(p.lines.map((l) => l.together)).size], [['abc', 'abc'], 3, 2]);
